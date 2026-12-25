@@ -50,8 +50,12 @@ all feeds:
 rssopen
 ```
 
-rssopen prints each URL to stdout before opening it, leaving a second between
-links. To open fewer or more links at a time, use `--limit`:
+In kitty and Ghostty, `open` and `preview` show article titles as clickable
+links. Use `--plain` to print URLs instead. rssopen also prints URLs in other
+terminals, in piped or redirected output and for articles without a title.
+
+rssopen waits a second between browser launches. To open fewer or more links
+at a time, use `--limit`:
 
 ```sh
 rssopen --limit 5

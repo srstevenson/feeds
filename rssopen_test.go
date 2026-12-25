@@ -77,6 +77,7 @@ func TestUsageErrors(t *testing.T) {
 		{"add", "https://example.org/feed", "feeds"},
 		{"prune", "feeds"},
 		{"prune", "--limit", "1"},
+		{"history", "--plain"},
 	} {
 		if code := cli(args, io.Discard, io.Discard); code != 2 {
 			t.Errorf("%v: exit %d, want 2", args, code)
@@ -121,6 +122,7 @@ func writeFile(t *testing.T, path, body string, mode os.FileMode) {
 }
 
 func TestRun(t *testing.T) {
+	t.Setenv("TERM", "xterm-kitty")
 	dir := t.TempDir()
 	t.Setenv("HOME", "")
 	t.Setenv("XDG_CONFIG_HOME", dir)
@@ -136,7 +138,7 @@ echo "$1" >> "$LOG"
 	const retry = "https://example.org/retry"
 	const post = "https://example.org/post"
 	writeFile(t, filepath.Join(dir, "rssopen", "feeds"), serveFeed(t, `<feed>
-		<entry><link href="`+retry+`"/></entry>
+		<entry><title>Retry</title><link href="`+retry+`"/></entry>
 		<entry><link href="`+post+`"/></entry>
 	</feed>`), 0600)
 	check := func(name, want string) {
@@ -169,7 +171,7 @@ echo "$1" >> "$LOG"
 	check("state/rssopen/seen", post+"\n")
 
 	writeFile(t, filepath.Join(dir, "state", "rssopen", "seen"), post, 0600)
-	runCLI(t)
+	runCLI(t, "--plain")
 	const attempts = retry + "\n" + post + "\n" + retry + "\n"
 	check("attempts", attempts)
 	check("state/rssopen/seen", post+"\n"+retry+"\n")
@@ -238,17 +240,30 @@ func TestPrune(t *testing.T) {
 	}
 }
 
+func checkLinks(t *testing.T, entries []entry, want ...string) {
+	t.Helper()
+	var got []string
+	for _, e := range entries {
+		got = append(got, e.link)
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
 func TestOldestUnseen(t *testing.T) {
 	at := func(day int) time.Time { return time.Date(2026, time.January, day, 0, 0, 0, 0, time.UTC) }
 	// The second duplicate is older. Equal dates retain feed order.
 	entries := []entry{
-		{"overflow", at(7)}, {"duplicate", at(5)}, {"first", at(4)}, {"six", at(6)},
-		{"seen", at(1)}, {"two", at(2)}, {"second", at(4)}, {"duplicate", at(3)},
+		{link: "overflow", date: at(7)}, {link: "duplicate", date: at(5), title: "Newer"},
+		{link: "first", date: at(4)}, {link: "six", date: at(6)},
+		{link: "seen", date: at(1)}, {link: "two", date: at(2)},
+		{link: "second", date: at(4)}, {link: "duplicate", date: at(3), title: "Older"},
 	}
 	got := oldestUnseen(entries, []byte("seen\n"), 5)
-	want := []string{"two", "duplicate", "first", "second", "six"}
-	if !slices.Equal(got, want) {
-		t.Errorf("got %v, want %v", got, want)
+	checkLinks(t, got, "two", "duplicate", "first", "second", "six")
+	if got[1].title != "Older" {
+		t.Errorf("duplicate title: %q", got[1].title)
 	}
 }
 
@@ -264,11 +279,8 @@ func TestFeedDates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := oldestUnseen(entries, nil, defaultLimit)
-	want := []string{"https://example.org/first", "https://example.org/middle", "https://example.org/last"}
-	if !slices.Equal(got, want) {
-		t.Errorf("got %v, want %v", got, want)
-	}
+	checkLinks(t, oldestUnseen(entries, nil, defaultLimit),
+		"https://example.org/first", "https://example.org/middle", "https://example.org/last")
 }
 
 func TestBrokenFeed(t *testing.T) {
@@ -311,10 +323,29 @@ func TestFeedLinks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := oldestUnseen(entries, nil, defaultLimit)
-	want := []string{"https://example.org/post", "http://example.org/other"}
-	if !slices.Equal(got, want) {
-		t.Errorf("got %v, want %v", got, want)
+	checkLinks(t, entries, "https://example.org/post", "http://example.org/other")
+}
+
+func TestArticleDisplay(t *testing.T) {
+	const link = "https://example.org/post"
+	const want = "\x1b]8;;" + link + "\x1b\\News & updates\x1b]8;;\x1b\\"
+	for _, body := range []string{
+		`<rss><channel><item><title><![CDATA[News & updates]]></title><link>` + link + `</link></item></channel></rss>`,
+		`<feed><entry><title> News&#10;&amp;&#x9c;updates </title><link href="` + link + `"/></entry></feed>`,
+	} {
+		entries, err := fetch(serveFeed(t, body))
+		if err != nil || len(entries) != 1 {
+			t.Fatalf("fetch: %v, %v", entries, err)
+		}
+		if got := entries[0].display(true); got != want {
+			t.Errorf("hyperlink: got %q, want %q", got, want)
+		}
+		if got := entries[0].display(false); got != link {
+			t.Errorf("plain: got %q, want %q", got, link)
+		}
+	}
+	if got := (entry{link: link, title: "\x1b\t\n"}).display(true); got != link {
+		t.Errorf("empty title: got %q, want %q", got, link)
 	}
 }
 

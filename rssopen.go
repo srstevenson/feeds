@@ -20,6 +20,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
 )
 
 const defaultLimit = 10
@@ -36,18 +37,21 @@ func cli(args []string, out, stderr io.Writer) int {
 	flags := flag.NewFlagSet("rssopen", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	flags.Usage = func() {
-		_, _ = fmt.Fprintf(stderr, `Usage: rssopen [open] [--limit n]
-       rssopen preview [--limit n]
+		_, _ = fmt.Fprintf(stderr, `Usage: rssopen [open] [--limit n] [--plain]
+       rssopen preview [--limit n] [--plain]
        rssopen add URL
        rssopen edit
        rssopen history
        rssopen prune
 Feeds file: $XDG_CONFIG_HOME/rssopen/feeds or ~/.config/rssopen/feeds
   --limit n  maximum number of unseen links per run (default %d)
+  --plain    print URLs instead of clickable titles
 `, defaultLimit)
 	}
 	limit := defaultLimit
+	var plain bool
 	if command == "open" || command == "preview" {
+		flags.BoolVar(&plain, "plain", false, "")
 		flags.IntVar(&limit, "limit", defaultLimit, "")
 	}
 	if err := flags.Parse(args); err != nil {
@@ -91,7 +95,7 @@ Feeds file: $XDG_CONFIG_HOME/rssopen/feeds or ~/.config/rssopen/feeds
 	case "edit":
 		err = editFeeds()
 	case "open", "preview":
-		err = run(limit, command == "open", out, stderr)
+		err = run(limit, command == "open", !plain && supportsHyperlinks(out), out, stderr)
 	default:
 		flags.Usage()
 		return 2
@@ -231,7 +235,25 @@ func readFeeds() (string, error) {
 	return string(data), err
 }
 
-func run(limit int, open bool, out, stderr io.Writer) (err error) {
+func supportsHyperlinks(out io.Writer) bool {
+	file, ok := out.(*os.File)
+	if !ok {
+		return false
+	}
+	info, err := file.Stat()
+	if err != nil || info.Mode()&os.ModeCharDevice == 0 {
+		return false
+	}
+	switch os.Getenv("TERM") {
+	case "xterm-kitty", "xterm-ghostty":
+		return true
+	case "dumb":
+		return false
+	}
+	return os.Getenv("TERM_PROGRAM") == "ghostty" || os.Getenv("KITTY_WINDOW_ID") != ""
+}
+
+func run(limit int, open, hyperlinks bool, out, stderr io.Writer) (err error) {
 	feeds, err := readFeeds()
 	if err != nil {
 		return err
@@ -259,18 +281,19 @@ func run(limit int, open bool, out, stderr io.Writer) (err error) {
 	if runtime.GOOS == "darwin" {
 		opener = "open"
 	}
-	links := oldestUnseen(entries, data, limit)
+	selected := oldestUnseen(entries, data, limit)
 	failed := 0
-	for i, link := range links {
+	for i, article := range selected {
 		if open && i > 0 {
 			time.Sleep(time.Second)
 		}
-		if _, err := fmt.Fprintln(out, link); err != nil {
+		if _, err := fmt.Fprintln(out, article.display(hyperlinks)); err != nil {
 			return err
 		}
 		if !open {
 			continue
 		}
+		link := article.link
 		if err := exec.Command(opener, link).Run(); err != nil {
 			failed++
 			_, _ = fmt.Fprintf(stderr, "rssopen: opening %s: %v\n", link, err)
@@ -281,7 +304,7 @@ func run(limit int, open bool, out, stderr io.Writer) (err error) {
 		}
 		data = nil
 	}
-	if failed > 0 && failed == len(links) {
+	if failed > 0 && failed == len(selected) {
 		return errors.New("failed to open any links")
 	}
 	return nil
@@ -307,7 +330,7 @@ func fetchFeeds(feeds string) ([]entry, int, error) {
 	return entries, loaded, errors.Join(errs...)
 }
 
-func oldestUnseen(entries []entry, history []byte, limit int) []string {
+func oldestUnseen(entries []entry, history []byte, limit int) []entry {
 	seen := make(map[string]bool)
 	for line := range strings.SplitSeq(string(history), "\n") {
 		seen[line] = true
@@ -316,18 +339,18 @@ func oldestUnseen(entries []entry, history []byte, limit int) []string {
 	slices.SortStableFunc(entries, func(a, b entry) int { return a.date.Compare(b.date) })
 
 	// A URL may appear in multiple feeds with different dates.
-	var links []string
+	selected := entries[:0]
 	for _, item := range entries {
 		if seen[item.link] {
 			continue
 		}
 		seen[item.link] = true
-		links = append(links, item.link)
-		if len(links) == limit {
+		selected = append(selected, item)
+		if len(selected) == limit {
 			break
 		}
 	}
-	return links
+	return selected
 }
 
 func prune() error {
@@ -448,11 +471,27 @@ func feedURL(source string) (string, error) {
 }
 
 type entry struct {
-	link string
-	date time.Time
+	title string
+	link  string
+	date  time.Time
+}
+
+func (e entry) display(hyperlinks bool) string {
+	if !hyperlinks {
+		return e.link
+	}
+	words := strings.FieldsFunc(e.title, func(r rune) bool {
+		return unicode.IsControl(r) || unicode.IsSpace(r)
+	})
+	if len(words) == 0 {
+		return e.link
+	}
+	// OSC 8 wraps the visible title in a terminal hyperlink.
+	return "\x1b]8;;" + e.link + "\x1b\\" + strings.Join(words, " ") + "\x1b]8;;\x1b\\"
 }
 
 type item struct {
+	Title string `xml:"title"`
 	Base  string `xml:"http://www.w3.org/XML/1998/namespace base,attr"`
 	Links []struct {
 		Base string `xml:"http://www.w3.org/XML/1998/namespace base,attr"`
@@ -561,7 +600,7 @@ func fetch(source string) ([]entry, error) {
 	var entries []entry
 	for _, it := range items {
 		if link := it.link(base); link != "" {
-			entries = append(entries, entry{link, it.timestamp()})
+			entries = append(entries, entry{title: it.Title, link: link, date: it.timestamp()})
 		}
 	}
 	return entries, nil
