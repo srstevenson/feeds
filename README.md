@@ -24,8 +24,8 @@ To add a feed:
 rssopen add https://go.dev/blog/feed.atom
 ```
 
-Adding the same URL again leaves the file unchanged. If the URL is commented
-out, rssopen reports that the feed is disabled.
+Adding the same URL again leaves the file unchanged. If the URL appears only
+in commented-out lines, rssopen reports that the feed is disabled.
 
 Run `rssopen edit` to edit `~/.config/rssopen/feeds`. If `$XDG_CONFIG_HOME` is
 set, rssopen uses `$XDG_CONFIG_HOME/rssopen/feeds` instead. It creates the file

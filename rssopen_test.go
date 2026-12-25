@@ -95,8 +95,10 @@ func TestAdd(t *testing.T) {
 	if data, err := os.ReadFile(path); err != nil || string(data) != source+"\n" {
 		t.Fatalf("default feeds: %q, %v", data, err)
 	}
-	const original = "# comment\n# " + disabled
+	const active = "https://example.org/active"
+	const original = "# comment\n# " + disabled + "\n# " + active + "\n" + active
 	writeFile(t, path, original, 0600)
+	runCLI(t, "add", active)
 	for _, invalid := range []string{disabled, "bad", source + "\n" + source} {
 		if cli([]string{"add", invalid}, io.Discard, io.Discard) != 1 {
 			t.Errorf("accepted %q", invalid)

@@ -140,14 +140,18 @@ func addFeed(source string) (err error) {
 	if err != nil {
 		return err
 	}
+	disabled := false
 	for line := range strings.SplitSeq(string(data), "\n") {
 		line = strings.TrimSpace(line)
 		if line == source {
 			return nil
 		}
-		if disabled, ok := strings.CutPrefix(line, "#"); ok && strings.TrimSpace(disabled) == source {
-			return fmt.Errorf("%s is disabled in %s", source, file.Name())
+		if comment, ok := strings.CutPrefix(line, "#"); ok && strings.TrimSpace(comment) == source {
+			disabled = true
 		}
+	}
+	if disabled {
+		return fmt.Errorf("%s is disabled in %s", source, file.Name())
 	}
 	return appendLine(file, data, source)
 }
