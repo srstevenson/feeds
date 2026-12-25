@@ -42,6 +42,7 @@ https://www.youtube.com/@Computerphile
 ```
 
 For YouTube channels, rssopen opens long-form videos and skips Shorts.
+It shows the channel name instead of the playlist title, "Videos".
 
 Run `rssopen` or `rssopen open` to open the ten oldest unseen links across
 all feeds:

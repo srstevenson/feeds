@@ -384,6 +384,29 @@ func TestFetch(t *testing.T) {
 	}
 }
 
+func TestYouTubeFeedTitle(t *testing.T) {
+	const uploads = `<yt:playlistId>UULFabcdefghijklmnopqrstuv</yt:playlistId>`
+	const author = `<author><name>Computerphile</name></author>`
+	for _, tc := range []struct{ metadata, want string }{
+		{uploads + author, "Computerphile"},
+		{uploads, "Videos"},
+		{uploads + `<author><name>  </name></author>`, "Videos"},
+		{`<yt:playlistId>PL123</yt:playlistId>` + author, "Videos"},
+		{author, "Videos"},
+	} {
+		body := `<feed xmlns="http://www.w3.org/2005/Atom" xmlns:yt="http://www.youtube.com/xml/schemas/2015">
+			<title>Videos</title>` + tc.metadata + `
+			<entry><link href="https://example.org/video"/></entry></feed>`
+		entries, err := fetch(serveFeed(t, body))
+		if err != nil || len(entries) != 1 {
+			t.Fatalf("fetch: %v, %v", entries, err)
+		}
+		if got := entries[0].feedTitle; got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.metadata, got, tc.want)
+		}
+	}
+}
+
 func TestYouTube(t *testing.T) {
 	const id = "UCabcdefghijklmnopqrstuv"
 	const channel = "https://www.youtube.com/channel/" + id

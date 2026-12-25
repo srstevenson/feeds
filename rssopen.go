@@ -407,6 +407,9 @@ func get(source string) (*http.Response, error) {
 	return resp, nil
 }
 
+// YouTube's UULF playlists contain long-form uploads only.
+const longFormPrefix = "UULF"
+
 var channelID = regexp.MustCompile(`^UC[\w-]{22}$`)
 var linkTag = regexp.MustCompile(`(?i)<link\s+[^>]*>`)
 var canonicalRel = regexp.MustCompile(`(?i)\srel\s*=\s*["']canonical["']`)
@@ -457,8 +460,7 @@ func feedURL(source string) (string, error) {
 	} else if !channelID.MatchString(id) {
 		return source, nil
 	}
-	// YouTube's UULF playlist contains long-form uploads only.
-	return "https://www.youtube.com/feeds/videos.xml?playlist_id=UULF" + id[2:], nil
+	return "https://www.youtube.com/feeds/videos.xml?playlist_id=" + longFormPrefix + id[2:], nil
 }
 
 type entry struct {
@@ -567,10 +569,12 @@ func fetch(source string) ([]entry, error) {
 	}
 	defer closeQuietly(resp.Body)
 	var feed struct {
-		XMLName xml.Name
-		Title   string `xml:"title"`
-		Base    string `xml:"http://www.w3.org/XML/1998/namespace base,attr"`
-		Channel struct {
+		XMLName    xml.Name
+		Title      string `xml:"title"`
+		Author     string `xml:"author>name"`
+		PlaylistID string `xml:"http://www.youtube.com/xml/schemas/2015 playlistId"`
+		Base       string `xml:"http://www.w3.org/XML/1998/namespace base,attr"`
+		Channel    struct {
 			Title string `xml:"title"`
 			Base  string `xml:"http://www.w3.org/XML/1998/namespace base,attr"`
 			Items []item `xml:"item"`
@@ -592,6 +596,9 @@ func fetch(source string) ([]entry, error) {
 		items = feed.Channel.Items
 	case "feed":
 		feedTitle = feed.Title
+		if strings.HasPrefix(feed.PlaylistID, longFormPrefix) {
+			feedTitle = cmp.Or(strings.TrimSpace(feed.Author), feed.Title)
+		}
 		items = feed.Atom
 	case "RDF":
 		items = feed.RDF
