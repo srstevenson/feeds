@@ -533,7 +533,7 @@ func fetch(source string) ([]entry, error) {
 	}
 	base := resolveLink(resp.Request.URL, feed.Base)
 	if base == nil {
-		return nil, nil
+		return nil, fmt.Errorf("invalid xml:base %q", feed.Base)
 	}
 	var entries []entry
 	for _, it := range items {

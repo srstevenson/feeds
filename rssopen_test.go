@@ -206,7 +206,11 @@ func TestPrune(t *testing.T) {
 	a := serveFeed(t, `<feed><entry><link href="`+first+`"/></entry></feed>`)
 	b := serveFeed(t, `<feed><entry><link href="`+second+`"/></entry></feed>`)
 	writeFile(t, filepath.Join(dir, "rssopen", "seen"), history, 0600)
-	for _, feeds := range []string{a + "\n" + serveFeed(t, `<broken>`), "# " + a} {
+	for _, feeds := range []string{
+		a + "\n" + serveFeed(t, `<broken>`),
+		a + "\n" + serveFeed(t, `<feed xml:base="%zz"/>`),
+		"# " + a,
+	} {
 		writeFile(t, filepath.Join(dir, "rssopen", "feeds"), feeds, 0600)
 		if cli([]string{"prune"}, io.Discard, io.Discard) != 1 {
 			t.Errorf("prune succeeded for %q", feeds)
