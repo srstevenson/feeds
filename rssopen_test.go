@@ -62,21 +62,31 @@ echo "$1" >> "$LOG"
 		}
 	}
 	t.Setenv("FAIL", retry)
-	if err := run(custom, defaultLimit); err != nil {
+	if err := run(custom, defaultLimit, true, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	check("attempts", retry+"\n"+post+"\n")
 	check("state/rssopen/seen", post+"\n")
 
 	t.Setenv("FAIL", "")
-	if err := run("", defaultLimit); err != nil {
+	var out strings.Builder
+	if err := run(custom, defaultLimit, false, &out); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); got != retry+"\n" {
+		t.Errorf("print-only output: got %q, want %q", got, retry+"\n")
+	}
+	check("attempts", retry+"\n"+post+"\n")
+	check("state/rssopen/seen", post+"\n")
+
+	if err := run("", defaultLimit, true, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	const attempts = retry + "\n" + post + "\n" + retry + "\n"
 	check("attempts", attempts)
 	check("state/rssopen/seen", post+"\n"+retry+"\n")
 
-	if err := run(custom, defaultLimit); err != nil {
+	if err := run(custom, defaultLimit, true, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	check("attempts", attempts)

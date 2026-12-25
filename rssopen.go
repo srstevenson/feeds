@@ -22,9 +22,10 @@ import (
 const defaultLimit = 10
 
 func main() {
-	limit := flag.Int("limit", defaultLimit, "maximum number of unseen links to open per run")
+	limit := flag.Int("limit", defaultLimit, "maximum number of unseen links per run")
+	open := flag.Bool("open", true, "open links in the browser (use --open=false to print without marking them seen)")
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "Usage: rssopen [-limit n] [feeds-file] (default: $XDG_CONFIG_HOME/rssopen/feeds or ~/.config/rssopen/feeds)")
+		fmt.Fprintln(os.Stderr, "Usage: rssopen [--limit n] [--open=false] [feeds-file] (default: $XDG_CONFIG_HOME/rssopen/feeds or ~/.config/rssopen/feeds)")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -36,7 +37,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "rssopen: -limit must be at least 1")
 		os.Exit(2)
 	}
-	if err := run(flag.Arg(0), *limit); err != nil {
+	if err := run(flag.Arg(0), *limit, *open, os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, "rssopen:", err)
 		os.Exit(1)
 	}
@@ -53,7 +54,7 @@ func xdgHome(key, fallback string) (string, error) {
 	return filepath.Join(home, fallback), nil
 }
 
-func run(path string, limit int) (err error) {
+func run(path string, limit int, open bool, out io.Writer) (err error) {
 	if path == "" {
 		config, err := xdgHome("XDG_CONFIG_HOME", ".config")
 		if err != nil {
@@ -71,17 +72,21 @@ func run(path string, limit int) (err error) {
 		return err
 	}
 	dir := filepath.Join(state, "rssopen")
-	if err := os.MkdirAll(dir, 0700); err != nil {
+	seenPath := filepath.Join(dir, "seen")
+	data, err := os.ReadFile(seenPath)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	file, err := os.OpenFile(filepath.Join(dir, "seen"), os.O_CREATE|os.O_RDWR|os.O_APPEND, 0600)
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, file.Close()) }()
-	data, err := io.ReadAll(file)
-	if err != nil {
-		return err
+	var file *os.File
+	if open {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			return err
+		}
+		file, err = os.OpenFile(seenPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
+		if err != nil {
+			return err
+		}
+		defer func() { err = errors.Join(err, file.Close()) }()
 	}
 	seen := make(map[string]bool)
 	for line := range strings.SplitSeq(string(data), "\n") {
@@ -95,8 +100,11 @@ func run(path string, limit int) (err error) {
 	var next time.Time
 	for _, link := range oldestUnseen(string(feeds), seen, limit) {
 		time.Sleep(time.Until(next))
-		if _, err := fmt.Println(link); err != nil {
+		if _, err := fmt.Fprintln(out, link); err != nil {
 			return err
+		}
+		if !open {
+			continue
 		}
 		err := exec.Command(opener, link).Run()
 		next = time.Now().Add(time.Second)
