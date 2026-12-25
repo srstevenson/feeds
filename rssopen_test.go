@@ -328,10 +328,12 @@ func TestFeedLinks(t *testing.T) {
 
 func TestArticleDisplay(t *testing.T) {
 	const link = "https://example.org/post"
-	const want = "\x1b]8;;" + link + "\x1b\\News & updates\x1b]8;;\x1b\\"
+	const hyperlink = "\x1b]8;;" + link + "\x1b\\News & updates\x1b]8;;\x1b\\"
+	const want = "The Blog: " + hyperlink
 	for _, body := range []string{
-		`<rss><channel><item><title><![CDATA[News & updates]]></title><link>` + link + `</link></item></channel></rss>`,
-		`<feed><entry><title> News&#10;&amp;&#x9c;updates </title><link href="` + link + `"/></entry></feed>`,
+		`<rss><channel><title>The Blog</title><item><title><![CDATA[News & updates]]></title><link>` + link + `</link></item></channel></rss>`,
+		`<feed><title> The&#x9c;Blog </title><entry><title> News&#10;&amp;&#x9c;updates </title><link href="` + link + `"/></entry></feed>`,
+		`<RDF><channel><title>The Blog</title></channel><item><title>News &amp; updates</title><link>` + link + `</link></item></RDF>`,
 	} {
 		entries, err := fetch(serveFeed(t, body))
 		if err != nil || len(entries) != 1 {
@@ -344,7 +346,10 @@ func TestArticleDisplay(t *testing.T) {
 			t.Errorf("plain: got %q, want %q", got, link)
 		}
 	}
-	if got := (entry{link: link, title: "\x1b\t\n"}).display(true); got != link {
+	if got := (entry{link: link, title: "News & updates"}).display(true); got != hyperlink {
+		t.Errorf("missing feed title: got %q, want %q", got, hyperlink)
+	}
+	if got := (entry{link: link, feedTitle: "The Blog", title: "\x1b\t\n"}).display(true); got != link {
 		t.Errorf("empty title: got %q, want %q", got, link)
 	}
 }

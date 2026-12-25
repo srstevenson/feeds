@@ -471,23 +471,33 @@ func feedURL(source string) (string, error) {
 }
 
 type entry struct {
-	title string
-	link  string
-	date  time.Time
+	feedTitle string
+	title     string
+	link      string
+	date      time.Time
+}
+
+func cleanTitle(title string) string {
+	words := strings.FieldsFunc(title, func(r rune) bool {
+		return unicode.IsControl(r) || unicode.IsSpace(r)
+	})
+	return strings.Join(words, " ")
 }
 
 func (e entry) display(hyperlinks bool) string {
 	if !hyperlinks {
 		return e.link
 	}
-	words := strings.FieldsFunc(e.title, func(r rune) bool {
-		return unicode.IsControl(r) || unicode.IsSpace(r)
-	})
-	if len(words) == 0 {
+	title := cleanTitle(e.title)
+	if title == "" {
 		return e.link
 	}
-	// OSC 8 wraps the visible title in a terminal hyperlink.
-	return "\x1b]8;;" + e.link + "\x1b\\" + strings.Join(words, " ") + "\x1b]8;;\x1b\\"
+	prefix := cleanTitle(e.feedTitle)
+	if prefix != "" {
+		prefix += ": "
+	}
+	// Keep the feed title outside the OSC 8 hyperlink.
+	return prefix + "\x1b]8;;" + e.link + "\x1b\\" + title + "\x1b]8;;\x1b\\"
 }
 
 type item struct {
@@ -567,8 +577,10 @@ func fetch(source string) ([]entry, error) {
 	defer closeQuietly(resp.Body)
 	var feed struct {
 		XMLName xml.Name
+		Title   string `xml:"title"`
 		Base    string `xml:"http://www.w3.org/XML/1998/namespace base,attr"`
 		Channel struct {
+			Title string `xml:"title"`
 			Base  string `xml:"http://www.w3.org/XML/1998/namespace base,attr"`
 			Items []item `xml:"item"`
 		} `xml:"channel"`
@@ -580,6 +592,7 @@ func fetch(source string) ([]entry, error) {
 	if err := decoder.Decode(&feed); err != nil {
 		return nil, err
 	}
+	feedTitle := feed.Channel.Title
 	var channelBase string
 	var items []item
 	switch feed.XMLName.Local {
@@ -587,6 +600,7 @@ func fetch(source string) ([]entry, error) {
 		channelBase = feed.Channel.Base
 		items = feed.Channel.Items
 	case "feed":
+		feedTitle = feed.Title
 		items = feed.Atom
 	case "RDF":
 		items = feed.RDF
@@ -600,7 +614,7 @@ func fetch(source string) ([]entry, error) {
 	var entries []entry
 	for _, it := range items {
 		if link := it.link(base); link != "" {
-			entries = append(entries, entry{title: it.Title, link: link, date: it.timestamp()})
+			entries = append(entries, entry{feedTitle: feedTitle, title: it.Title, link: link, date: it.timestamp()})
 		}
 	}
 	return entries, nil
