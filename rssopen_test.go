@@ -1,0 +1,181 @@
+package main
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func serveFeed(t *testing.T, body string) string {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, body)
+	}))
+	t.Cleanup(server.Close)
+	return server.URL
+}
+
+func TestRun(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", "")
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
+	t.Setenv("PATH", dir)
+	t.Setenv("LOG", filepath.Join(dir, "attempts"))
+	if err := os.Mkdir(filepath.Join(dir, "rssopen"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, opener := range []string{"open", "xdg-open"} {
+		write(opener, `#!/bin/sh
+echo "$1" >> "$LOG"
+[ "$1" != "$FAIL" ]
+`)
+	}
+	const retry = "https://example.org/retry"
+	const post = "https://example.org/post"
+	write("rssopen/feeds", serveFeed(t, `<feed><entry><link href="`+retry+`"/></entry></feed>`))
+	write("custom", serveFeed(t, `<feed>
+		<entry><link href="`+retry+`"/></entry>
+		<entry><link href="`+post+`"/></entry>
+	</feed>`))
+	custom := filepath.Join(dir, "custom")
+	check := func(name, want string) {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := string(data); got != want {
+			t.Errorf("%s: got %q, want %q", name, got, want)
+		}
+	}
+	t.Setenv("FAIL", retry)
+	if err := run(custom); err != nil {
+		t.Fatal(err)
+	}
+	check("attempts", retry+"\n"+post+"\n")
+	check("state/rssopen/seen", post+"\n")
+
+	t.Setenv("FAIL", "")
+	if err := run(""); err != nil {
+		t.Fatal(err)
+	}
+	const attempts = retry + "\n" + post + "\n" + retry + "\n"
+	check("attempts", attempts)
+	check("state/rssopen/seen", post+"\n"+retry+"\n")
+
+	if err := run(custom); err != nil {
+		t.Fatal(err)
+	}
+	check("attempts", attempts)
+}
+
+func TestOldestUnseen(t *testing.T) {
+	feed := func(posts string) string {
+		var b strings.Builder
+		b.WriteString(`<feed xml:base="https://example.org/">`)
+		for _, post := range strings.Fields(posts) {
+			day, path, _ := strings.Cut(post, ":")
+			fmt.Fprintf(&b, `<entry><published>2026-01-%sT00:00:00Z</published><link href="%s"/></entry>`, day, path)
+		}
+		b.WriteString("</feed>")
+		return serveFeed(t, b.String())
+	}
+	// The duplicate is older in the second feed. Equal dates retain feed order.
+	feeds := feed("12:overflow 05:duplicate 04:first 06:six 08:eight 10:ten") + "\n" +
+		feed("01:seen 02:two 04:second 03:duplicate 07:seven 09:nine 11:eleven")
+	got := oldestUnseen(feeds, map[string]bool{"https://example.org/seen": true})
+	const base = "https://example.org/"
+	want := []string{
+		base + "two", base + "duplicate", base + "first", base + "second", base + "six",
+		base + "seven", base + "eight", base + "nine", base + "ten", base + "eleven",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+func TestFeedDates(t *testing.T) {
+	rss := serveFeed(t, `<rss><channel><item>
+		<link>https://example.org/middle</link><pubDate>Fri, 02 Jan 2026 12:00:00 GMT</pubDate>
+	</item></channel></rss>`)
+	atom := serveFeed(t, `<feed xml:base="https://example.org/">
+		<entry><link href="last"/><published>invalid</published><updated>2026-01-03T00:00:00Z</updated></entry>
+		<entry><link href="first"/><published>2026-01-01T00:00:00Z</published><updated>2026-01-04T00:00:00Z</updated></entry>
+	</feed>`)
+	got := oldestUnseen(rss+"\n"+atom, nil)
+	want := []string{"https://example.org/first", "https://example.org/middle", "https://example.org/last"}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+func TestBrokenFeed(t *testing.T) {
+	broken := serveFeed(t, `<feed><entry>`)
+	valid := serveFeed(t, `<feed><entry><link href="https://example.org/post"/></entry></feed>`)
+	got := oldestUnseen(broken+"\n"+valid, nil)
+	if !slices.Equal(got, []string{"https://example.org/post"}) {
+		t.Errorf("expected only the post from the valid feed, got %v", got)
+	}
+}
+
+func TestFeedLinks(t *testing.T) {
+	feed := serveFeed(t, `<feed xml:base="https://example.org/">
+		<entry>
+			<link rel="self" href="feed"/>
+			<link rel="enclosure" href="audio"/>
+			<link rel="alternate" href="post"/>
+		</entry>
+		<entry><link href="file:///tmp/post"/></entry>
+		<entry><link href="ftp://example.org/file"/></entry>
+		<entry><link href="http://example.org/other"/></entry>
+	</feed>`)
+	got := oldestUnseen(feed, nil)
+	want := []string{"https://example.org/post", "http://example.org/other"}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+func TestFetch(t *testing.T) {
+	for _, tc := range []struct{ body, want string }{
+		{`<feed xmlns="http://www.w3.org/2005/Atom" xml:base="https://example.org/posts/">
+			<entry xml:base="2026/"><link xml:base="jan/" href="one"/></entry>
+		</feed>`, "https://example.org/posts/2026/jan/one"},
+		{`<?xml version="1.0" encoding="ISO-8859-1"?><rss><channel><item><link>https://example.org/caf` + "\xe9" + `</link></item></channel></rss>`, "https://example.org/caf%C3%A9"},
+	} {
+		entries, err := fetch(serveFeed(t, tc.body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(entries) != 1 || entries[0].link != tc.want {
+			t.Errorf("got %v, want %s", entries, tc.want)
+		}
+	}
+}
+
+func TestYouTube(t *testing.T) {
+	const id = "UCabcdefghijklmnopqrstuv"
+	const channel = "https://www.youtube.com/channel/" + id
+	got, err := feedURL(channel + "/videos?view=0")
+	if err != nil || got != "https://www.youtube.com/feeds/videos.xml?playlist_id=UULFabcdefghijklmnopqrstuv" {
+		t.Errorf("feedURL: %q, %v", got, err)
+	}
+	page := `<link rel="canonical" href="/other"><link href='` + channel + `' media="all"
+		rel = 'canonical'>`
+	if got := canonicalChannel([]byte(page)); got != id {
+		t.Errorf("canonicalChannel: got %q, want %q", got, id)
+	}
+}
