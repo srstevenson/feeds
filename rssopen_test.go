@@ -73,11 +73,39 @@ func TestUsageErrors(t *testing.T) {
 	for _, args := range [][]string{
 		{"--open=false"},
 		{"preview", "--limit", "0"},
+		{"add"},
 		{"edit", "a", "b"},
 	} {
 		if code := cli(args, io.Discard, io.Discard); code != 2 {
 			t.Errorf("%v: exit %d, want 2", args, code)
 		}
+	}
+}
+
+func TestAdd(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	const source = "https://example.org/feed"
+	const disabled = "https://example.org/disabled"
+	runCLI(t, "add", source)
+	runCLI(t, "add", source)
+	path := filepath.Join(dir, "rssopen", "feeds")
+	if data, err := os.ReadFile(path); err != nil || string(data) != source+"\n" {
+		t.Fatalf("default feeds: %q, %v", data, err)
+	}
+	custom := filepath.Join(dir, "custom")
+	const original = "# comment\n# " + disabled
+	if err := os.WriteFile(custom, []byte(original), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, invalid := range []string{disabled, "bad", source + "\n" + source} {
+		if cli([]string{"add", invalid, custom}, io.Discard, io.Discard) != 1 {
+			t.Errorf("accepted %q", invalid)
+		}
+	}
+	runCLI(t, "add", source, custom)
+	if data, err := os.ReadFile(custom); err != nil || string(data) != original+"\n"+source+"\n" {
+		t.Fatalf("custom feeds: %q, %v", data, err)
 	}
 }
 

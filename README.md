@@ -18,6 +18,15 @@ your browser.
 
 ## Usage
 
+To add a feed:
+
+```sh
+rssopen add https://go.dev/blog/feed.atom
+```
+
+Adding the same URL again leaves the file unchanged. If the URL is commented
+out, rssopen reports that the feed is disabled.
+
 Run `rssopen edit` to edit `~/.config/rssopen/feeds`. If `$XDG_CONFIG_HOME` is
 set, rssopen uses `$XDG_CONFIG_HOME/rssopen/feeds` instead. It creates the file
 if needed. The editor defaults to `$VISUAL`, falling back to `$EDITOR` and
@@ -58,6 +67,7 @@ rssopen preview --limit 5
 You can also supply the path to a different feeds file:
 
 ```sh
+rssopen add https://xkcd.com/rss.xml feeds.txt
 rssopen edit feeds.txt
 rssopen open --limit 3 feeds.txt
 ```

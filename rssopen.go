@@ -30,7 +30,7 @@ func cli(args []string, out, stderr io.Writer) int {
 	command := "open"
 	if len(args) > 0 {
 		switch args[0] {
-		case "edit", "open", "preview":
+		case "add", "edit", "open", "preview":
 			command, args = args[0], args[1:]
 		}
 	}
@@ -39,6 +39,7 @@ func cli(args []string, out, stderr io.Writer) int {
 	flags.Usage = func() {
 		fmt.Fprintf(stderr, `Usage: rssopen [open] [--limit n] [feeds-file]
        rssopen preview [--limit n] [feeds-file]
+       rssopen add URL [feeds-file]
        rssopen edit [feeds-file]
 Default feeds file: $XDG_CONFIG_HOME/rssopen/feeds or ~/.config/rssopen/feeds
   --limit n  maximum number of unseen links per run (default %d)
@@ -61,6 +62,8 @@ Default feeds file: $XDG_CONFIG_HOME/rssopen/feeds or ~/.config/rssopen/feeds
 	}
 	var err error
 	switch {
+	case command == "add" && (flags.NArg() == 1 || flags.NArg() == 2):
+		err = addFeed(flags.Arg(0), flags.Arg(1))
 	case command == "edit" && flags.NArg() <= 1:
 		err = editFeeds(flags.Arg(0))
 	case reading && flags.NArg() <= 1:
@@ -98,19 +101,53 @@ func feedsPath(path string) (string, error) {
 	return filepath.Join(config, "rssopen", "feeds"), nil
 }
 
-func editFeeds(path string) error {
+func openFeeds(path string) (*os.File, error) {
 	path, err := feedsPath(path)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	path, err = filepath.Abs(path)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return nil, err
+	}
+	return os.OpenFile(path, os.O_CREATE|os.O_RDWR|os.O_APPEND, 0600)
+}
+
+func addFeed(source, path string) (err error) {
+	u, err := url.Parse(source)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || strings.ContainsAny(source, " \t\r\n") {
+		return fmt.Errorf("invalid feed URL: %q", source)
+	}
+	file, err := openFeeds(path)
+	if err != nil {
 		return err
 	}
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, 0600)
+	defer func() { err = errors.Join(err, file.Close()) }()
+	data, err := io.ReadAll(file)
+	if err != nil {
+		return err
+	}
+	for line := range strings.SplitSeq(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if line == source {
+			return nil
+		}
+		if disabled, ok := strings.CutPrefix(line, "#"); ok && strings.TrimSpace(disabled) == source {
+			return fmt.Errorf("%s is disabled in %s", source, file.Name())
+		}
+	}
+	if len(data) > 0 && data[len(data)-1] != '\n' {
+		source = "\n" + source
+	}
+	_, err = fmt.Fprintln(file, source)
+	return err
+}
+
+func editFeeds(path string) error {
+	file, err := openFeeds(path)
 	if err != nil {
 		return err
 	}
@@ -123,7 +160,7 @@ func editFeeds(path string) error {
 		strings.TrimSpace(os.Getenv("EDITOR")),
 		"vi",
 	))
-	cmd := exec.Command(editor[0], append(editor[1:], path)...)
+	cmd := exec.Command(editor[0], append(editor[1:], file.Name())...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	return cmd.Run()
 }
