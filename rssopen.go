@@ -185,9 +185,6 @@ func canonicalChannel(page []byte) string {
 }
 
 func feedURL(source string) (string, error) {
-	if strings.HasPrefix(source, "@") {
-		source = "https://www.youtube.com/" + source
-	}
 	u, err := url.Parse(source)
 	if err != nil {
 		return "", err

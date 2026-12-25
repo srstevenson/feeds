@@ -23,12 +23,10 @@ Create `~/.config/rssopen/feeds` containing one feed URL per line. For example:
 ```text
 https://go.dev/blog/feed.atom
 https://xkcd.com/rss.xml
-@Computerphile
+https://www.youtube.com/@Computerphile
 ```
 
-For YouTube channels you can use either the channel URL or the handle, including
-the leading `@`. rssopen uses the channel's feed of long-form videos, excluding
-Shorts.
+For YouTube channels, rssopen opens long-form videos and skips Shorts.
 
 To open the ten oldest unseen links across all feeds:
 
