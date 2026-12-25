@@ -32,9 +32,7 @@ if [ "$1" = --wait ]; then shift; fi
 [ "$#" = 1 ] && [ -f "$1" ] || exit 1
 echo https://example.org/feed >> "$1"
 `
-	if err := os.WriteFile(filepath.Join(dir, "vi"), []byte(editor), 0700); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, filepath.Join(dir, "vi"), editor, 0700)
 	if err := editFeeds(); err != nil {
 		t.Fatal(err)
 	}
@@ -98,9 +96,7 @@ func TestAdd(t *testing.T) {
 		t.Fatalf("default feeds: %q, %v", data, err)
 	}
 	const original = "# comment\n# " + disabled
-	if err := os.WriteFile(path, []byte(original), 0600); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, path, original, 0600)
 	for _, invalid := range []string{disabled, "bad", source + "\n" + source} {
 		if cli([]string{"add", invalid}, io.Discard, io.Discard) != 1 {
 			t.Errorf("accepted %q", invalid)
@@ -112,6 +108,16 @@ func TestAdd(t *testing.T) {
 	}
 }
 
+func writeFile(t *testing.T, path, body string, mode os.FileMode) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), mode); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestRun(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("HOME", "")
@@ -119,27 +125,18 @@ func TestRun(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
 	t.Setenv("PATH", dir)
 	t.Setenv("LOG", filepath.Join(dir, "attempts"))
-	if err := os.Mkdir(filepath.Join(dir, "rssopen"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	write := func(name, body string) {
-		t.Helper()
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0700); err != nil {
-			t.Fatal(err)
-		}
-	}
 	for _, opener := range []string{"open", "xdg-open"} {
-		write(opener, `#!/bin/sh
+		writeFile(t, filepath.Join(dir, opener), `#!/bin/sh
 echo "$1" >> "$LOG"
 [ "$1" != "$FAIL" ]
-`)
+`, 0700)
 	}
 	const retry = "https://example.org/retry"
 	const post = "https://example.org/post"
-	write("rssopen/feeds", serveFeed(t, `<feed>
+	writeFile(t, filepath.Join(dir, "rssopen", "feeds"), serveFeed(t, `<feed>
 		<entry><link href="`+retry+`"/></entry>
 		<entry><link href="`+post+`"/></entry>
-	</feed>`))
+	</feed>`), 0600)
 	check := func(name, want string) {
 		t.Helper()
 		data, err := os.ReadFile(filepath.Join(dir, name))
@@ -187,18 +184,9 @@ func TestPrune(t *testing.T) {
 	const history = second + "\nhttps://example.org/gone\n" + first + "\n"
 	a := serveFeed(t, `<feed><entry><link href="`+first+`"/></entry></feed>`)
 	b := serveFeed(t, `<feed><entry><link href="`+second+`"/></entry></feed>`)
-	if err := os.Mkdir(filepath.Join(dir, "rssopen"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	write := func(name, data string) {
-		t.Helper()
-		if err := os.WriteFile(filepath.Join(dir, "rssopen", name), []byte(data), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write("seen", history)
+	writeFile(t, filepath.Join(dir, "rssopen", "seen"), history, 0600)
 	for _, feeds := range []string{a + "\n" + serveFeed(t, `<broken>`), "# " + a} {
-		write("feeds", feeds)
+		writeFile(t, filepath.Join(dir, "rssopen", "feeds"), feeds, 0600)
 		if cli([]string{"prune"}, io.Discard, io.Discard) != 1 {
 			t.Errorf("prune succeeded for %q", feeds)
 		}
@@ -206,7 +194,7 @@ func TestPrune(t *testing.T) {
 			t.Fatalf("history changed: %q", got)
 		}
 	}
-	write("feeds", a+"\n"+b)
+	writeFile(t, filepath.Join(dir, "rssopen", "feeds"), a+"\n"+b, 0600)
 	runCLI(t, "prune")
 	if got := runCLI(t, "history"); got != second+"\n"+first+"\n" {
 		t.Fatalf("history: %q", got)
