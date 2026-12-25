@@ -29,28 +29,24 @@ func main() {
 
 func cli(args []string, out, stderr io.Writer) int {
 	command := "open"
-	if len(args) > 0 {
-		switch args[0] {
-		case "add", "edit", "open", "preview", "history", "prune":
-			command, args = args[0], args[1:]
-		}
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		command, args = args[0], args[1:]
 	}
 	flags := flag.NewFlagSet("rssopen", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	flags.Usage = func() {
-		fmt.Fprintf(stderr, `Usage: rssopen [open] [--limit n] [feeds-file]
-       rssopen preview [--limit n] [feeds-file]
-       rssopen add URL [feeds-file]
-       rssopen edit [feeds-file]
+		fmt.Fprintf(stderr, `Usage: rssopen [open] [--limit n]
+       rssopen preview [--limit n]
+       rssopen add URL
+       rssopen edit
        rssopen history
-       rssopen prune [feeds-file ...]
-Default feeds file: $XDG_CONFIG_HOME/rssopen/feeds or ~/.config/rssopen/feeds
+       rssopen prune
+Feeds file: $XDG_CONFIG_HOME/rssopen/feeds or ~/.config/rssopen/feeds
   --limit n  maximum number of unseen links per run (default %d)
 `, defaultLimit)
 	}
 	limit := defaultLimit
-	reading := command == "open" || command == "preview"
-	if reading {
+	if command == "open" || command == "preview" {
 		flags.IntVar(&limit, "limit", defaultLimit, "")
 	}
 	if err := flags.Parse(args); err != nil {
@@ -63,22 +59,30 @@ Default feeds file: $XDG_CONFIG_HOME/rssopen/feeds or ~/.config/rssopen/feeds
 		fmt.Fprintln(stderr, "rssopen: --limit must be at least 1")
 		return 2
 	}
+	wantArgs := 0
+	if command == "add" {
+		wantArgs = 1
+	}
+	if flags.NArg() != wantArgs {
+		flags.Usage()
+		return 2
+	}
 	var err error
-	switch {
-	case command == "prune":
-		err = prune(flags.Args())
-	case command == "add" && (flags.NArg() == 1 || flags.NArg() == 2):
-		err = addFeed(flags.Arg(0), flags.Arg(1))
-	case command == "history" && flags.NArg() == 0:
+	switch command {
+	case "prune":
+		err = prune()
+	case "add":
+		err = addFeed(flags.Arg(0))
+	case "history":
 		var data []byte
 		_, data, err = readHistory()
 		if err == nil {
 			_, err = out.Write(data)
 		}
-	case command == "edit" && flags.NArg() <= 1:
-		err = editFeeds(flags.Arg(0))
-	case reading && flags.NArg() <= 1:
-		err = run(flags.Arg(0), limit, command == "open", out)
+	case "edit":
+		err = editFeeds()
+	case "open", "preview":
+		err = run(limit, command == "open", out)
 	default:
 		flags.Usage()
 		return 2
@@ -101,10 +105,7 @@ func xdgHome(key, fallback string) (string, error) {
 	return filepath.Join(home, fallback), nil
 }
 
-func feedsPath(path string) (string, error) {
-	if path != "" {
-		return path, nil
-	}
+func feedsPath() (string, error) {
 	config, err := xdgHome("XDG_CONFIG_HOME", ".config")
 	if err != nil {
 		return "", err
@@ -112,12 +113,8 @@ func feedsPath(path string) (string, error) {
 	return filepath.Join(config, "rssopen", "feeds"), nil
 }
 
-func openFeeds(path string) (*os.File, error) {
-	path, err := feedsPath(path)
-	if err != nil {
-		return nil, err
-	}
-	path, err = filepath.Abs(path)
+func openFeeds() (*os.File, error) {
+	path, err := feedsPath()
 	if err != nil {
 		return nil, err
 	}
@@ -127,12 +124,12 @@ func openFeeds(path string) (*os.File, error) {
 	return os.OpenFile(path, os.O_CREATE|os.O_RDWR|os.O_APPEND, 0600)
 }
 
-func addFeed(source, path string) (err error) {
+func addFeed(source string) (err error) {
 	u, err := url.Parse(source)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || strings.ContainsAny(source, " \t\r\n") {
 		return fmt.Errorf("invalid feed URL: %q", source)
 	}
-	file, err := openFeeds(path)
+	file, err := openFeeds()
 	if err != nil {
 		return err
 	}
@@ -157,8 +154,8 @@ func addFeed(source, path string) (err error) {
 	return err
 }
 
-func editFeeds(path string) error {
-	file, err := openFeeds(path)
+func editFeeds() error {
+	file, err := openFeeds()
 	if err != nil {
 		return err
 	}
@@ -189,8 +186,8 @@ func readHistory() (string, []byte, error) {
 	return path, data, err
 }
 
-func readFeeds(path string) (string, error) {
-	path, err := feedsPath(path)
+func readFeeds() (string, error) {
+	path, err := feedsPath()
 	if err != nil {
 		return "", err
 	}
@@ -198,8 +195,8 @@ func readFeeds(path string) (string, error) {
 	return string(data), err
 }
 
-func run(path string, limit int, open bool, out io.Writer) (err error) {
-	feeds, err := readFeeds(path)
+func run(limit int, open bool, out io.Writer) (err error) {
+	feeds, err := readFeeds()
 	if err != nil {
 		return err
 	}
@@ -289,30 +286,25 @@ func oldestUnseen(feeds string, seen map[string]bool, limit int) []string {
 	return links
 }
 
-func prune(paths []string) error {
+func prune() error {
 	path, data, err := readHistory()
 	if err != nil || len(data) == 0 {
 		return err
 	}
-	if len(paths) == 0 {
-		paths = []string{""}
+	feeds, err := readFeeds()
+	if err != nil {
+		return err
 	}
-	current := make(map[string]bool)
-	for _, name := range paths {
-		feeds, err := readFeeds(name)
-		if err != nil {
-			return err
-		}
-		entries, err := fetchFeeds(feeds)
-		if err != nil {
-			return fmt.Errorf("cannot prune: %w", err)
-		}
-		for _, item := range entries {
-			current[item.link] = true
-		}
+	entries, err := fetchFeeds(feeds)
+	if err != nil {
+		return fmt.Errorf("cannot prune: %w", err)
 	}
-	if len(current) == 0 {
+	if len(entries) == 0 {
 		return errors.New("cannot prune: no links found in enabled feeds")
+	}
+	current := make(map[string]bool, len(entries))
+	for _, item := range entries {
+		current[item.link] = true
 	}
 	var kept bytes.Buffer
 	for line := range bytes.Lines(data) {

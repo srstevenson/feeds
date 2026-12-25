@@ -35,28 +35,25 @@ echo https://example.org/feed >> "$1"
 	if err := os.WriteFile(filepath.Join(dir, "vi"), []byte(editor), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := editFeeds(""); err != nil {
+	if err := editFeeds(); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("VISUAL", "")
-	if err := editFeeds(""); err == nil {
+	if err := editFeeds(); err == nil {
 		t.Fatal("expected missing editor to fail")
 	}
 	t.Setenv("EDITOR", "vi")
-	custom := filepath.Join(dir, "my feeds")
-	if err := editFeeds(custom); err != nil {
+	if err := editFeeds(); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("EDITOR", "")
-	if err := editFeeds(custom); err != nil {
+	if err := editFeeds(); err != nil {
 		t.Fatal(err)
 	}
 	const feed = "https://example.org/feed\n"
-	for path, want := range map[string]string{filepath.Join(dir, "rssopen", "feeds"): feed, custom: feed + feed} {
-		data, err := os.ReadFile(path)
-		if err != nil || string(data) != want {
-			t.Errorf("reading %s: got %q, %v, want %q", path, data, err, want)
-		}
+	data, err := os.ReadFile(filepath.Join(dir, "rssopen", "feeds"))
+	if err != nil || string(data) != strings.Repeat(feed, 3) {
+		t.Fatalf("feeds: %q, %v", data, err)
 	}
 }
 
@@ -75,7 +72,12 @@ func TestUsageErrors(t *testing.T) {
 		{"preview", "--limit", "0"},
 		{"add"},
 		{"history", "feeds"},
-		{"edit", "a", "b"},
+		{"feeds"},
+		{"open", "feeds"},
+		{"preview", "feeds"},
+		{"edit", "feeds"},
+		{"add", "https://example.org/feed", "feeds"},
+		{"prune", "feeds"},
 		{"prune", "--limit", "1"},
 	} {
 		if code := cli(args, io.Discard, io.Discard); code != 2 {
@@ -95,19 +97,18 @@ func TestAdd(t *testing.T) {
 	if data, err := os.ReadFile(path); err != nil || string(data) != source+"\n" {
 		t.Fatalf("default feeds: %q, %v", data, err)
 	}
-	custom := filepath.Join(dir, "custom")
 	const original = "# comment\n# " + disabled
-	if err := os.WriteFile(custom, []byte(original), 0600); err != nil {
+	if err := os.WriteFile(path, []byte(original), 0600); err != nil {
 		t.Fatal(err)
 	}
 	for _, invalid := range []string{disabled, "bad", source + "\n" + source} {
-		if cli([]string{"add", invalid, custom}, io.Discard, io.Discard) != 1 {
+		if cli([]string{"add", invalid}, io.Discard, io.Discard) != 1 {
 			t.Errorf("accepted %q", invalid)
 		}
 	}
-	runCLI(t, "add", source, custom)
-	if data, err := os.ReadFile(custom); err != nil || string(data) != original+"\n"+source+"\n" {
-		t.Fatalf("custom feeds: %q, %v", data, err)
+	runCLI(t, "add", source)
+	if data, err := os.ReadFile(path); err != nil || string(data) != original+"\n"+source+"\n" {
+		t.Fatalf("feeds: %q, %v", data, err)
 	}
 }
 
@@ -135,12 +136,10 @@ echo "$1" >> "$LOG"
 	}
 	const retry = "https://example.org/retry"
 	const post = "https://example.org/post"
-	write("rssopen/feeds", serveFeed(t, `<feed><entry><link href="`+retry+`"/></entry></feed>`))
-	write("custom", serveFeed(t, `<feed>
+	write("rssopen/feeds", serveFeed(t, `<feed>
 		<entry><link href="`+retry+`"/></entry>
 		<entry><link href="`+post+`"/></entry>
 	</feed>`))
-	custom := filepath.Join(dir, "custom")
 	check := func(name, want string) {
 		t.Helper()
 		data, err := os.ReadFile(filepath.Join(dir, name))
@@ -155,12 +154,12 @@ echo "$1" >> "$LOG"
 		t.Fatalf("empty history: %q", got)
 	}
 	t.Setenv("FAIL", retry)
-	runCLI(t, "open", custom)
+	runCLI(t, "open")
 	check("attempts", retry+"\n"+post+"\n")
 	check("state/rssopen/seen", post+"\n")
 
 	t.Setenv("FAIL", "")
-	got := runCLI(t, "preview", "--limit", "1", custom)
+	got := runCLI(t, "preview", "--limit", "1")
 	if got != retry+"\n" {
 		t.Errorf("print-only output: got %q, want %q", got, retry+"\n")
 	}
@@ -175,7 +174,7 @@ echo "$1" >> "$LOG"
 	if got := runCLI(t, "history"); got != post+"\n"+retry+"\n" {
 		t.Fatalf("history: %q", got)
 	}
-	runCLI(t, custom)
+	runCLI(t)
 	check("attempts", attempts)
 }
 
@@ -186,29 +185,31 @@ func TestPrune(t *testing.T) {
 	const first = "https://example.org/first"
 	const second = "https://example.org/second"
 	const history = second + "\nhttps://example.org/gone\n" + first + "\n"
-	custom := filepath.Join(dir, "custom")
-	runCLI(t, "add", serveFeed(t, `<feed><entry><link href="`+first+`"/></entry></feed>`))
-	runCLI(t, "add", serveFeed(t, `<feed><entry><link href="`+second+`"/></entry></feed>`), custom)
-	if err := os.WriteFile(filepath.Join(dir, "rssopen", "seen"), []byte(history), 0600); err != nil {
+	a := serveFeed(t, `<feed><entry><link href="`+first+`"/></entry></feed>`)
+	b := serveFeed(t, `<feed><entry><link href="`+second+`"/></entry></feed>`)
+	if err := os.Mkdir(filepath.Join(dir, "rssopen"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	bad := filepath.Join(dir, "bad")
-	runCLI(t, "add", serveFeed(t, `<broken>`), bad)
-	for _, args := range [][]string{{"prune", custom, bad}, {"prune", os.DevNull}} {
-		if cli(args, io.Discard, io.Discard) != 1 {
-			t.Errorf("%v succeeded", args)
+	write := func(name, data string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, "rssopen", name), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("seen", history)
+	for _, feeds := range []string{a + "\n" + serveFeed(t, `<broken>`), "# " + a} {
+		write("feeds", feeds)
+		if cli([]string{"prune"}, io.Discard, io.Discard) != 1 {
+			t.Errorf("prune succeeded for %q", feeds)
 		}
 		if got := runCLI(t, "history"); got != history {
 			t.Fatalf("history changed: %q", got)
 		}
 	}
-	runCLI(t, "prune", filepath.Join(dir, "rssopen", "feeds"), custom)
-	if got := runCLI(t, "history"); got != second+"\n"+first+"\n" {
-		t.Fatalf("combined history: %q", got)
-	}
+	write("feeds", a+"\n"+b)
 	runCLI(t, "prune")
-	if got := runCLI(t, "history"); got != first+"\n" {
-		t.Fatalf("default history: %q", got)
+	if got := runCLI(t, "history"); got != second+"\n"+first+"\n" {
+		t.Fatalf("history: %q", got)
 	}
 }
 
