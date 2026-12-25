@@ -255,20 +255,19 @@ func run(limit int, open bool, out, stderr io.Writer) (err error) {
 	if runtime.GOOS == "darwin" {
 		opener = "open"
 	}
-	var next time.Time
 	links := oldestUnseen(entries, data, limit)
 	failed := 0
-	for _, link := range links {
-		time.Sleep(time.Until(next))
+	for i, link := range links {
+		if open && i > 0 {
+			time.Sleep(time.Second)
+		}
 		if _, err := fmt.Fprintln(out, link); err != nil {
 			return err
 		}
 		if !open {
 			continue
 		}
-		err := exec.Command(opener, link).Run()
-		next = time.Now().Add(time.Second)
-		if err != nil {
+		if err := exec.Command(opener, link).Run(); err != nil {
 			failed++
 			fmt.Fprintf(stderr, "rssopen: opening %s: %v\n", link, err)
 			continue
