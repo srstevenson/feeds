@@ -30,24 +30,23 @@ func cli(args []string, out, stderr io.Writer) int {
 	command := "open"
 	if len(args) > 0 {
 		switch args[0] {
-		case "edit", "open":
+		case "edit", "open", "preview":
 			command, args = args[0], args[1:]
 		}
 	}
 	flags := flag.NewFlagSet("rssopen", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	flags.Usage = func() {
-		fmt.Fprintf(stderr, `Usage: rssopen [open] [--limit n] [--open=false] [feeds-file]
+		fmt.Fprintf(stderr, `Usage: rssopen [open] [--limit n] [feeds-file]
+       rssopen preview [--limit n] [feeds-file]
        rssopen edit [feeds-file]
 Default feeds file: $XDG_CONFIG_HOME/rssopen/feeds or ~/.config/rssopen/feeds
   --limit n  maximum number of unseen links per run (default %d)
-  --open=false  print links without opening them or marking them seen
 `, defaultLimit)
 	}
 	limit := defaultLimit
-	open := true
-	if command == "open" {
-		flags.BoolVar(&open, "open", true, "")
+	reading := command == "open" || command == "preview"
+	if reading {
 		flags.IntVar(&limit, "limit", defaultLimit, "")
 	}
 	if err := flags.Parse(args); err != nil {
@@ -64,8 +63,8 @@ Default feeds file: $XDG_CONFIG_HOME/rssopen/feeds or ~/.config/rssopen/feeds
 	switch {
 	case command == "edit" && flags.NArg() <= 1:
 		err = editFeeds(flags.Arg(0))
-	case command == "open" && flags.NArg() <= 1:
-		err = run(flags.Arg(0), limit, open, out)
+	case reading && flags.NArg() <= 1:
+		err = run(flags.Arg(0), limit, command == "open", out)
 	default:
 		flags.Usage()
 		return 2

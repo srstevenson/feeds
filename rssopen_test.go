@@ -71,7 +71,8 @@ func runCLI(t *testing.T, args ...string) string {
 
 func TestUsageErrors(t *testing.T) {
 	for _, args := range [][]string{
-		{"open", "--limit", "0"},
+		{"--open=false"},
+		{"preview", "--limit", "0"},
 		{"edit", "a", "b"},
 	} {
 		if code := cli(args, io.Discard, io.Discard); code != 2 {
@@ -126,7 +127,7 @@ echo "$1" >> "$LOG"
 	check("state/rssopen/seen", post+"\n")
 
 	t.Setenv("FAIL", "")
-	got := runCLI(t, "--open=false", "--limit", "1", custom)
+	got := runCLI(t, "preview", "--limit", "1", custom)
 	if got != retry+"\n" {
 		t.Errorf("print-only output: got %q, want %q", got, retry+"\n")
 	}

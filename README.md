@@ -52,7 +52,7 @@ To see which links rssopen would open without opening them or marking them as
 seen:
 
 ```sh
-rssopen --limit 5 --open=false
+rssopen preview --limit 5
 ```
 
 You can also supply the path to a different feeds file:
