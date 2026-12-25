@@ -294,6 +294,8 @@ func TestFeedLinks(t *testing.T) {
 
 func TestFetch(t *testing.T) {
 	for _, tc := range []struct{ body, want string }{
+		{`<rss xml:base="https://example.org/"><channel xml:base="posts/">
+			<item><link>one</link></item></channel></rss>`, "https://example.org/posts/one"},
 		{`<feed xmlns="http://www.w3.org/2005/Atom" xml:base="https://example.org/posts/">
 			<entry xml:base="2026/"><link xml:base="jan/" href="one"/></entry>
 		</feed>`, "https://example.org/posts/2026/jan/one"},

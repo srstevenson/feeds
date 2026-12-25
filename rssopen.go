@@ -511,19 +511,24 @@ func fetch(source string) ([]entry, error) {
 	var feed struct {
 		XMLName xml.Name
 		Base    string `xml:"http://www.w3.org/XML/1998/namespace base,attr"`
-		RSS     []item `xml:"channel>item"`
-		Atom    []item `xml:"entry"`
-		RDF     []item `xml:"item"`
+		Channel struct {
+			Base  string `xml:"http://www.w3.org/XML/1998/namespace base,attr"`
+			Items []item `xml:"item"`
+		} `xml:"channel"`
+		Atom []item `xml:"entry"`
+		RDF  []item `xml:"item"`
 	}
 	decoder := xml.NewDecoder(io.LimitReader(resp.Body, 16<<20))
 	decoder.CharsetReader = feedCharset
 	if err := decoder.Decode(&feed); err != nil {
 		return nil, err
 	}
+	var channelBase string
 	var items []item
 	switch feed.XMLName.Local {
 	case "rss":
-		items = feed.RSS
+		channelBase = feed.Channel.Base
+		items = feed.Channel.Items
 	case "feed":
 		items = feed.Atom
 	case "RDF":
@@ -531,9 +536,9 @@ func fetch(source string) ([]entry, error) {
 	default:
 		return nil, fmt.Errorf("not an RSS or Atom feed")
 	}
-	base := resolveLink(resp.Request.URL, feed.Base)
+	base := resolveLink(resp.Request.URL, feed.Base, channelBase)
 	if base == nil {
-		return nil, fmt.Errorf("invalid xml:base %q", feed.Base)
+		return nil, errors.New("invalid xml:base in feed or channel")
 	}
 	var entries []entry
 	for _, it := range items {
