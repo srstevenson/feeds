@@ -244,11 +244,6 @@ func run(limit int, open bool, out io.Writer) (err error) {
 		}
 		defer func() { err = errors.Join(err, file.Close()) }()
 	}
-	seen := make(map[string]bool)
-	for line := range strings.SplitSeq(string(data), "\n") {
-		seen[line] = true
-	}
-
 	entries, err := fetchFeeds(feeds)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "rssopen:", err)
@@ -258,7 +253,7 @@ func run(limit int, open bool, out io.Writer) (err error) {
 		opener = "open"
 	}
 	var next time.Time
-	for _, link := range oldestUnseen(entries, seen, limit) {
+	for _, link := range oldestUnseen(entries, data, limit) {
 		time.Sleep(time.Until(next))
 		if _, err := fmt.Fprintln(out, link); err != nil {
 			return err
@@ -298,16 +293,21 @@ func fetchFeeds(feeds string) ([]entry, error) {
 	return entries, errors.Join(errs...)
 }
 
-func oldestUnseen(entries []entry, seen map[string]bool, limit int) []string {
-	entries = slices.DeleteFunc(entries, func(e entry) bool { return seen[e.link] })
+func oldestUnseen(entries []entry, history []byte, limit int) []string {
+	seen := make(map[string]bool)
+	for line := range strings.SplitSeq(string(history), "\n") {
+		seen[line] = true
+	}
+
 	slices.SortStableFunc(entries, func(a, b entry) int { return a.date.Compare(b.date) })
 
 	// A URL may appear in multiple feeds with different dates.
 	var links []string
 	for _, item := range entries {
-		if slices.Contains(links, item.link) {
+		if seen[item.link] {
 			continue
 		}
+		seen[item.link] = true
 		links = append(links, item.link)
 		if len(links) == limit {
 			break

@@ -235,7 +235,7 @@ func TestOldestUnseen(t *testing.T) {
 		{"overflow", at(7)}, {"duplicate", at(5)}, {"first", at(4)}, {"six", at(6)},
 		{"seen", at(1)}, {"two", at(2)}, {"second", at(4)}, {"duplicate", at(3)},
 	}
-	got := oldestUnseen(entries, map[string]bool{"seen": true}, 5)
+	got := oldestUnseen(entries, []byte("seen\n"), 5)
 	want := []string{"two", "duplicate", "first", "second", "six"}
 	if !slices.Equal(got, want) {
 		t.Errorf("got %v, want %v", got, want)
