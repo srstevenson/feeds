@@ -72,8 +72,11 @@ rssopen edit feeds.txt
 rssopen open --limit 3 feeds.txt
 ```
 
-rssopen records the URLs it has opened in `~/.local/state/rssopen/seen`. It uses
-the same record whichever feeds file you supply.
-
 If a feed cannot be fetched or a URL fails to open, rssopen reports the error on
 stderr and continues. URLs which failed to open are not marked as seen.
+
+## History
+
+`rssopen history` prints URLs in the order rssopen opened them. All feeds files
+share the same history, stored in `$XDG_STATE_HOME/rssopen/seen` or, by default,
+`~/.local/state/rssopen/seen`.

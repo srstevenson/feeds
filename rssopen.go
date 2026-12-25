@@ -30,7 +30,7 @@ func cli(args []string, out, stderr io.Writer) int {
 	command := "open"
 	if len(args) > 0 {
 		switch args[0] {
-		case "add", "edit", "open", "preview":
+		case "add", "edit", "open", "preview", "history":
 			command, args = args[0], args[1:]
 		}
 	}
@@ -41,6 +41,7 @@ func cli(args []string, out, stderr io.Writer) int {
        rssopen preview [--limit n] [feeds-file]
        rssopen add URL [feeds-file]
        rssopen edit [feeds-file]
+       rssopen history
 Default feeds file: $XDG_CONFIG_HOME/rssopen/feeds or ~/.config/rssopen/feeds
   --limit n  maximum number of unseen links per run (default %d)
 `, defaultLimit)
@@ -64,6 +65,12 @@ Default feeds file: $XDG_CONFIG_HOME/rssopen/feeds or ~/.config/rssopen/feeds
 	switch {
 	case command == "add" && (flags.NArg() == 1 || flags.NArg() == 2):
 		err = addFeed(flags.Arg(0), flags.Arg(1))
+	case command == "history" && flags.NArg() == 0:
+		var data []byte
+		_, data, err = readHistory()
+		if err == nil {
+			_, err = out.Write(data)
+		}
 	case command == "edit" && flags.NArg() <= 1:
 		err = editFeeds(flags.Arg(0))
 	case reading && flags.NArg() <= 1:
@@ -165,6 +172,19 @@ func editFeeds(path string) error {
 	return cmd.Run()
 }
 
+func readHistory() (string, []byte, error) {
+	state, err := xdgHome("XDG_STATE_HOME", ".local/state")
+	if err != nil {
+		return "", nil, err
+	}
+	path := filepath.Join(state, "rssopen", "seen")
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		err = nil
+	}
+	return path, data, err
+}
+
 func run(path string, limit int, open bool, out io.Writer) (err error) {
 	path, err = feedsPath(path)
 	if err != nil {
@@ -175,19 +195,13 @@ func run(path string, limit int, open bool, out io.Writer) (err error) {
 		return err
 	}
 
-	state, err := xdgHome("XDG_STATE_HOME", ".local/state")
+	seenPath, data, err := readHistory()
 	if err != nil {
-		return err
-	}
-	dir := filepath.Join(state, "rssopen")
-	seenPath := filepath.Join(dir, "seen")
-	data, err := os.ReadFile(seenPath)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	var file *os.File
 	if open {
-		if err := os.MkdirAll(dir, 0700); err != nil {
+		if err := os.MkdirAll(filepath.Dir(seenPath), 0700); err != nil {
 			return err
 		}
 		file, err = os.OpenFile(seenPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)

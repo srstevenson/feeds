@@ -74,6 +74,7 @@ func TestUsageErrors(t *testing.T) {
 		{"--open=false"},
 		{"preview", "--limit", "0"},
 		{"add"},
+		{"history", "feeds"},
 		{"edit", "a", "b"},
 	} {
 		if code := cli(args, io.Discard, io.Discard); code != 2 {
@@ -149,6 +150,9 @@ echo "$1" >> "$LOG"
 			t.Errorf("%s: got %q, want %q", name, got, want)
 		}
 	}
+	if got := runCLI(t, "history"); got != "" {
+		t.Fatalf("empty history: %q", got)
+	}
 	t.Setenv("FAIL", retry)
 	runCLI(t, "open", custom)
 	check("attempts", retry+"\n"+post+"\n")
@@ -167,6 +171,9 @@ echo "$1" >> "$LOG"
 	check("attempts", attempts)
 	check("state/rssopen/seen", post+"\n"+retry+"\n")
 
+	if got := runCLI(t, "history"); got != post+"\n"+retry+"\n" {
+		t.Fatalf("history: %q", got)
+	}
 	runCLI(t, custom)
 	check("attempts", attempts)
 }
