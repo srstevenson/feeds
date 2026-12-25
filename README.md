@@ -34,7 +34,8 @@ https://www.youtube.com/@Computerphile
 
 For YouTube channels, rssopen opens long-form videos and skips Shorts.
 
-To open the ten oldest unseen links across all feeds:
+Run `rssopen` or `rssopen open` to open the ten oldest unseen links across
+all feeds:
 
 ```sh
 rssopen
@@ -58,7 +59,7 @@ You can also supply the path to a different feeds file:
 
 ```sh
 rssopen edit feeds.txt
-rssopen --limit 3 feeds.txt
+rssopen open --limit 3 feeds.txt
 ```
 
 rssopen records the URLs it has opened in `~/.local/state/rssopen/seen`. It uses

@@ -23,40 +23,58 @@ import (
 const defaultLimit = 10
 
 func main() {
-	limit := flag.Int("limit", defaultLimit, "")
-	open := flag.Bool("open", true, "")
-	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "Usage: rssopen [--limit n] [--open=false] [feeds-file]")
-		fmt.Fprintln(os.Stderr, "       rssopen edit [feeds-file]")
-		fmt.Fprintln(os.Stderr, "Default feeds file: $XDG_CONFIG_HOME/rssopen/feeds or ~/.config/rssopen/feeds")
-		fmt.Fprintf(os.Stderr, "  --limit n     maximum number of unseen links per run (default %d)\n", defaultLimit)
-		fmt.Fprintln(os.Stderr, "  --open=false  print links without opening them or marking them seen")
+	os.Exit(cli(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+func cli(args []string, out, stderr io.Writer) int {
+	command := "open"
+	if len(args) > 0 {
+		switch args[0] {
+		case "edit", "open":
+			command, args = args[0], args[1:]
+		}
 	}
-	flag.Parse()
+	flags := flag.NewFlagSet("rssopen", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	flags.Usage = func() {
+		fmt.Fprintf(stderr, `Usage: rssopen [open] [--limit n] [--open=false] [feeds-file]
+       rssopen edit [feeds-file]
+Default feeds file: $XDG_CONFIG_HOME/rssopen/feeds or ~/.config/rssopen/feeds
+  --limit n  maximum number of unseen links per run (default %d)
+  --open=false  print links without opening them or marking them seen
+`, defaultLimit)
+	}
+	limit := defaultLimit
+	open := true
+	if command == "open" {
+		flags.BoolVar(&open, "open", true, "")
+		flags.IntVar(&limit, "limit", defaultLimit, "")
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if limit < 1 {
+		fmt.Fprintln(stderr, "rssopen: --limit must be at least 1")
+		return 2
+	}
 	var err error
 	switch {
-	case flag.Arg(0) == "edit":
-		edit := flag.NewFlagSet("rssopen edit", flag.ExitOnError)
-		edit.Usage = func() { fmt.Fprintln(os.Stderr, "Usage: rssopen edit [feeds-file]") }
-		_ = edit.Parse(flag.Args()[1:])
-		if flag.NFlag() != 0 || edit.NArg() > 1 {
-			edit.Usage()
-			os.Exit(2)
-		}
-		err = editFeeds(edit.Arg(0))
-	case flag.NArg() > 1:
-		flag.Usage()
-		os.Exit(2)
-	case *limit < 1:
-		fmt.Fprintln(os.Stderr, "rssopen: --limit must be at least 1")
-		os.Exit(2)
+	case command == "edit" && flags.NArg() <= 1:
+		err = editFeeds(flags.Arg(0))
+	case command == "open" && flags.NArg() <= 1:
+		err = run(flags.Arg(0), limit, open, out)
 	default:
-		err = run(flag.Arg(0), *limit, *open, os.Stdout)
+		flags.Usage()
+		return 2
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "rssopen:", err)
-		os.Exit(1)
+		fmt.Fprintln(stderr, "rssopen:", err)
+		return 1
 	}
+	return 0
 }
 
 func xdgHome(key, fallback string) (string, error) {

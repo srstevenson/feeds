@@ -60,6 +60,26 @@ echo https://example.org/feed >> "$1"
 	}
 }
 
+func runCLI(t *testing.T, args ...string) string {
+	t.Helper()
+	var out, stderr strings.Builder
+	if code := cli(args, &out, &stderr); code != 0 {
+		t.Fatalf("rssopen %v: exit %d: %s", args, code, stderr.String())
+	}
+	return out.String()
+}
+
+func TestUsageErrors(t *testing.T) {
+	for _, args := range [][]string{
+		{"open", "--limit", "0"},
+		{"edit", "a", "b"},
+	} {
+		if code := cli(args, io.Discard, io.Discard); code != 2 {
+			t.Errorf("%v: exit %d, want 2", args, code)
+		}
+	}
+}
+
 func TestRun(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("HOME", "")
@@ -101,33 +121,24 @@ echo "$1" >> "$LOG"
 		}
 	}
 	t.Setenv("FAIL", retry)
-	if err := run(custom, defaultLimit, true, io.Discard); err != nil {
-		t.Fatal(err)
-	}
+	runCLI(t, "open", custom)
 	check("attempts", retry+"\n"+post+"\n")
 	check("state/rssopen/seen", post+"\n")
 
 	t.Setenv("FAIL", "")
-	var out strings.Builder
-	if err := run(custom, defaultLimit, false, &out); err != nil {
-		t.Fatal(err)
-	}
-	if got := out.String(); got != retry+"\n" {
+	got := runCLI(t, "--open=false", "--limit", "1", custom)
+	if got != retry+"\n" {
 		t.Errorf("print-only output: got %q, want %q", got, retry+"\n")
 	}
 	check("attempts", retry+"\n"+post+"\n")
 	check("state/rssopen/seen", post+"\n")
 
-	if err := run("", defaultLimit, true, io.Discard); err != nil {
-		t.Fatal(err)
-	}
+	runCLI(t)
 	const attempts = retry + "\n" + post + "\n" + retry + "\n"
 	check("attempts", attempts)
 	check("state/rssopen/seen", post+"\n"+retry+"\n")
 
-	if err := run(custom, defaultLimit, true, io.Discard); err != nil {
-		t.Fatal(err)
-	}
+	runCLI(t, custom)
 	check("attempts", attempts)
 }
 
