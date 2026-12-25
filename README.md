@@ -50,10 +50,12 @@ all feeds:
 rssopen
 ```
 
-In kitty and Ghostty, `open` and `preview` show the feed title followed by
-the clickable article title. If the feed has no title, only the article title
-appears. Use `--plain` to print URLs instead. rssopen also prints URLs in other
-terminals, in piped or redirected output and for articles without a title.
+In terminals that support OSC 8 hyperlinks, `open` and `preview` show the feed
+title followed by the clickable article title. If the feed has no title, only
+the article title appears.
+
+Use `--plain` to print URLs instead. rssopen also prints URLs when you pipe or
+redirect the output, when `TERM=dumb` or when an article has no title.
 
 rssopen waits a second between browser launches. To open fewer or more links
 at a time, use `--limit`:

@@ -95,7 +95,7 @@ Feeds file: $XDG_CONFIG_HOME/rssopen/feeds or ~/.config/rssopen/feeds
 	case "edit":
 		err = editFeeds()
 	case "open", "preview":
-		err = run(limit, command == "open", !plain && supportsHyperlinks(out), out, stderr)
+		err = run(limit, command == "open", !plain && useHyperlinks(out), out, stderr)
 	default:
 		flags.Usage()
 		return 2
@@ -235,22 +235,13 @@ func readFeeds() (string, error) {
 	return string(data), err
 }
 
-func supportsHyperlinks(out io.Writer) bool {
+func useHyperlinks(out io.Writer) bool {
 	file, ok := out.(*os.File)
-	if !ok {
+	if !ok || os.Getenv("TERM") == "dumb" {
 		return false
 	}
 	info, err := file.Stat()
-	if err != nil || info.Mode()&os.ModeCharDevice == 0 {
-		return false
-	}
-	switch os.Getenv("TERM") {
-	case "xterm-kitty", "xterm-ghostty":
-		return true
-	case "dumb":
-		return false
-	}
-	return os.Getenv("TERM_PROGRAM") == "ghostty" || os.Getenv("KITTY_WINDOW_ID") != ""
+	return err == nil && info.Mode()&os.ModeCharDevice != 0
 }
 
 func run(limit int, open, hyperlinks bool, out, stderr io.Writer) (err error) {

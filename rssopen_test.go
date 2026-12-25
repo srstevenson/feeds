@@ -121,8 +121,19 @@ func writeFile(t *testing.T, path, body string, mode os.FileMode) {
 	}
 }
 
+func TestRedirectedOutput(t *testing.T) {
+	t.Setenv("TERM", "xterm-256color")
+	out, err := os.CreateTemp(t.TempDir(), "output")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeQuietly(out)
+	if useHyperlinks(out) {
+		t.Fatal("redirected output should use plain URLs")
+	}
+}
+
 func TestRun(t *testing.T) {
-	t.Setenv("TERM", "xterm-kitty")
 	dir := t.TempDir()
 	t.Setenv("HOME", "")
 	t.Setenv("XDG_CONFIG_HOME", dir)
