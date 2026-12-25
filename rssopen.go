@@ -91,7 +91,7 @@ Feeds file: $XDG_CONFIG_HOME/rssopen/feeds or ~/.config/rssopen/feeds
 	case "edit":
 		err = editFeeds()
 	case "open", "preview":
-		err = run(limit, command == "open", out)
+		err = run(limit, command == "open", out, stderr)
 	default:
 		flags.Usage()
 		return 2
@@ -227,7 +227,7 @@ func readFeeds() (string, error) {
 	return string(data), err
 }
 
-func run(limit int, open bool, out io.Writer) (err error) {
+func run(limit int, open bool, out, stderr io.Writer) (err error) {
 	feeds, err := readFeeds()
 	if err != nil {
 		return err
@@ -246,7 +246,7 @@ func run(limit int, open bool, out io.Writer) (err error) {
 	}
 	entries, err := fetchFeeds(feeds)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "rssopen:", err)
+		fmt.Fprintln(stderr, "rssopen:", err)
 	}
 	opener := "xdg-open"
 	if runtime.GOOS == "darwin" {
@@ -264,7 +264,7 @@ func run(limit int, open bool, out io.Writer) (err error) {
 		err := exec.Command(opener, link).Run()
 		next = time.Now().Add(time.Second)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "rssopen: opening %s: %v\n", link, err)
+			fmt.Fprintf(stderr, "rssopen: opening %s: %v\n", link, err)
 			continue
 		}
 		if err := appendLine(file, data, link); err != nil {

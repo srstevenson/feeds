@@ -153,7 +153,10 @@ echo "$1" >> "$LOG"
 		t.Fatalf("empty history: %q", got)
 	}
 	t.Setenv("FAIL", retry)
-	runCLI(t, "open")
+	var stderr strings.Builder
+	if code := cli([]string{"open"}, io.Discard, &stderr); code != 0 || !strings.Contains(stderr.String(), retry) {
+		t.Fatalf("open: exit %d, stderr: %s", code, stderr.String())
+	}
 	check("attempts", retry+"\n"+post+"\n")
 	check("state/rssopen/seen", post+"\n")
 
@@ -264,13 +267,16 @@ func TestFeedDates(t *testing.T) {
 func TestBrokenFeed(t *testing.T) {
 	broken := serveFeed(t, `<feed><entry>`)
 	valid := serveFeed(t, `<feed><entry><link href="https://example.org/post"/></entry></feed>`)
-	entries, err := fetchFeeds(broken + "\n" + valid)
-	if err == nil {
-		t.Fatal("expected a feed error")
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("XDG_STATE_HOME", dir)
+	writeFile(t, filepath.Join(dir, "rssopen", "feeds"), broken+"\n"+valid, 0600)
+	var out, stderr strings.Builder
+	if code := cli([]string{"preview"}, &out, &stderr); code != 0 || !strings.Contains(stderr.String(), broken) {
+		t.Fatalf("preview: exit %d, stderr: %s", code, stderr.String())
 	}
-	got := oldestUnseen(entries, nil, defaultLimit)
-	if !slices.Equal(got, []string{"https://example.org/post"}) {
-		t.Errorf("expected only the post from the valid feed, got %v", got)
+	if got := out.String(); got != "https://example.org/post\n" {
+		t.Errorf("expected only the post from the valid feed, got %q", got)
 	}
 }
 
