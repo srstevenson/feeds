@@ -23,13 +23,14 @@ import (
 const defaultLimit = 10
 
 func main() {
-	limit := flag.Int("limit", defaultLimit, "maximum number of unseen links per run")
-	open := flag.Bool("open", true, "open links in the browser (use --open=false to print without marking them seen)")
+	limit := flag.Int("limit", defaultLimit, "")
+	open := flag.Bool("open", true, "")
 	flag.Usage = func() {
 		fmt.Fprintln(os.Stderr, "Usage: rssopen [--limit n] [--open=false] [feeds-file]")
 		fmt.Fprintln(os.Stderr, "       rssopen edit [feeds-file]")
 		fmt.Fprintln(os.Stderr, "Default feeds file: $XDG_CONFIG_HOME/rssopen/feeds or ~/.config/rssopen/feeds")
-		flag.PrintDefaults()
+		fmt.Fprintf(os.Stderr, "  --limit n     maximum number of unseen links per run (default %d)\n", defaultLimit)
+		fmt.Fprintln(os.Stderr, "  --open=false  print links without opening them or marking them seen")
 	}
 	flag.Parse()
 	var err error
@@ -47,7 +48,7 @@ func main() {
 		flag.Usage()
 		os.Exit(2)
 	case *limit < 1:
-		fmt.Fprintln(os.Stderr, "rssopen: -limit must be at least 1")
+		fmt.Fprintln(os.Stderr, "rssopen: --limit must be at least 1")
 		os.Exit(2)
 	default:
 		err = run(flag.Arg(0), *limit, *open, os.Stdout)
