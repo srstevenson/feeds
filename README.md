@@ -18,7 +18,12 @@ your browser.
 
 ## Usage
 
-Create `~/.config/rssopen/feeds` containing one feed URL per line. For example:
+Run `rssopen edit` to edit `~/.config/rssopen/feeds`. If `$XDG_CONFIG_HOME` is
+set, rssopen uses `$XDG_CONFIG_HOME/rssopen/feeds` instead. It creates the file
+if needed. The editor defaults to `$VISUAL`, falling back to `$EDITOR` and
+finally `vi`.
+
+Enter one feed URL per line. For example:
 
 ```text
 https://go.dev/blog/feed.atom
@@ -51,6 +56,7 @@ rssopen --limit 5 --open=false
 You can also supply the path to a different feeds file:
 
 ```sh
+rssopen edit feeds.txt
 rssopen --limit 3 feeds.txt
 ```
 

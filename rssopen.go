@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/xml"
 	"errors"
 	"flag"
@@ -25,19 +26,33 @@ func main() {
 	limit := flag.Int("limit", defaultLimit, "maximum number of unseen links per run")
 	open := flag.Bool("open", true, "open links in the browser (use --open=false to print without marking them seen)")
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "Usage: rssopen [--limit n] [--open=false] [feeds-file] (default: $XDG_CONFIG_HOME/rssopen/feeds or ~/.config/rssopen/feeds)")
+		fmt.Fprintln(os.Stderr, "Usage: rssopen [--limit n] [--open=false] [feeds-file]")
+		fmt.Fprintln(os.Stderr, "       rssopen edit [feeds-file]")
+		fmt.Fprintln(os.Stderr, "Default feeds file: $XDG_CONFIG_HOME/rssopen/feeds or ~/.config/rssopen/feeds")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
-	if flag.NArg() > 1 {
+	var err error
+	switch {
+	case flag.Arg(0) == "edit":
+		edit := flag.NewFlagSet("rssopen edit", flag.ExitOnError)
+		edit.Usage = func() { fmt.Fprintln(os.Stderr, "Usage: rssopen edit [feeds-file]") }
+		_ = edit.Parse(flag.Args()[1:])
+		if flag.NFlag() != 0 || edit.NArg() > 1 {
+			edit.Usage()
+			os.Exit(2)
+		}
+		err = editFeeds(edit.Arg(0))
+	case flag.NArg() > 1:
 		flag.Usage()
 		os.Exit(2)
-	}
-	if *limit < 1 {
+	case *limit < 1:
 		fmt.Fprintln(os.Stderr, "rssopen: -limit must be at least 1")
 		os.Exit(2)
+	default:
+		err = run(flag.Arg(0), *limit, *open, os.Stdout)
 	}
-	if err := run(flag.Arg(0), *limit, *open, os.Stdout); err != nil {
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "rssopen:", err)
 		os.Exit(1)
 	}
@@ -54,13 +69,51 @@ func xdgHome(key, fallback string) (string, error) {
 	return filepath.Join(home, fallback), nil
 }
 
+func feedsPath(path string) (string, error) {
+	if path != "" {
+		return path, nil
+	}
+	config, err := xdgHome("XDG_CONFIG_HOME", ".config")
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(config, "rssopen", "feeds"), nil
+}
+
+func editFeeds(path string) error {
+	path, err := feedsPath(path)
+	if err != nil {
+		return err
+	}
+	path, err = filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	if err := file.Close(); err != nil {
+		return err
+	}
+
+	editor := strings.Fields(cmp.Or(
+		strings.TrimSpace(os.Getenv("VISUAL")),
+		strings.TrimSpace(os.Getenv("EDITOR")),
+		"vi",
+	))
+	cmd := exec.Command(editor[0], append(editor[1:], path)...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	return cmd.Run()
+}
+
 func run(path string, limit int, open bool, out io.Writer) (err error) {
-	if path == "" {
-		config, err := xdgHome("XDG_CONFIG_HOME", ".config")
-		if err != nil {
-			return err
-		}
-		path = filepath.Join(config, "rssopen", "feeds")
+	path, err = feedsPath(path)
+	if err != nil {
+		return err
 	}
 	feeds, err := os.ReadFile(path)
 	if err != nil {

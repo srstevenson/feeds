@@ -21,6 +21,45 @@ func serveFeed(t *testing.T, body string) string {
 	return server.URL
 }
 
+func TestEditFeeds(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("PATH", dir)
+	t.Setenv("VISUAL", "vi --wait")
+	t.Setenv("EDITOR", "missing")
+	const editor = `#!/bin/sh
+if [ "$1" = --wait ]; then shift; fi
+[ "$#" = 1 ] && [ -f "$1" ] || exit 1
+echo https://example.org/feed >> "$1"
+`
+	if err := os.WriteFile(filepath.Join(dir, "vi"), []byte(editor), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := editFeeds(""); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("VISUAL", "")
+	if err := editFeeds(""); err == nil {
+		t.Fatal("expected missing editor to fail")
+	}
+	t.Setenv("EDITOR", "vi")
+	custom := filepath.Join(dir, "my feeds")
+	if err := editFeeds(custom); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("EDITOR", "")
+	if err := editFeeds(custom); err != nil {
+		t.Fatal(err)
+	}
+	const feed = "https://example.org/feed\n"
+	for path, want := range map[string]string{filepath.Join(dir, "rssopen", "feeds"): feed, custom: feed + feed} {
+		data, err := os.ReadFile(path)
+		if err != nil || string(data) != want {
+			t.Errorf("reading %s: got %q, %v, want %q", path, data, err, want)
+		}
+	}
+}
+
 func TestRun(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("HOME", "")
