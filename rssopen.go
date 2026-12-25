@@ -427,7 +427,7 @@ func feedURL(source string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		defer func() { _ = resp.Body.Close() }()
+		defer resp.Body.Close()
 		page, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 		if err != nil {
 			return "", err
@@ -521,7 +521,7 @@ func fetch(source string) ([]entry, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = resp.Body.Close() }()
+	defer resp.Body.Close()
 	var feed struct {
 		XMLName xml.Name
 		Base    string `xml:"http://www.w3.org/XML/1998/namespace base,attr"`
