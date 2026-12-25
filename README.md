@@ -80,3 +80,14 @@ stderr and continues. URLs which failed to open are not marked as seen.
 `rssopen history` prints URLs in the order rssopen opened them. All feeds files
 share the same history, stored in `$XDG_STATE_HOME/rssopen/seen` or, by default,
 `~/.local/state/rssopen/seen`.
+
+`rssopen prune` removes URLs from history that no longer appear in any enabled
+feed. If a removed URL reappears, rssopen will open it again. Pruning leaves
+history unchanged if any feed fails to load or no links are found.
+
+With no arguments, `prune` checks only the default feeds file. If you use
+several files, list them all, including the default file if you use it:
+
+```sh
+rssopen prune ~/.config/rssopen/feeds feeds.txt
+```

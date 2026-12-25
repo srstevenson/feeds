@@ -76,6 +76,7 @@ func TestUsageErrors(t *testing.T) {
 		{"add"},
 		{"history", "feeds"},
 		{"edit", "a", "b"},
+		{"prune", "--limit", "1"},
 	} {
 		if code := cli(args, io.Discard, io.Discard); code != 2 {
 			t.Errorf("%v: exit %d, want 2", args, code)
@@ -176,6 +177,39 @@ echo "$1" >> "$LOG"
 	}
 	runCLI(t, custom)
 	check("attempts", attempts)
+}
+
+func TestPrune(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", dir)
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	const first = "https://example.org/first"
+	const second = "https://example.org/second"
+	const history = second + "\nhttps://example.org/gone\n" + first + "\n"
+	custom := filepath.Join(dir, "custom")
+	runCLI(t, "add", serveFeed(t, `<feed><entry><link href="`+first+`"/></entry></feed>`))
+	runCLI(t, "add", serveFeed(t, `<feed><entry><link href="`+second+`"/></entry></feed>`), custom)
+	if err := os.WriteFile(filepath.Join(dir, "rssopen", "seen"), []byte(history), 0600); err != nil {
+		t.Fatal(err)
+	}
+	bad := filepath.Join(dir, "bad")
+	runCLI(t, "add", serveFeed(t, `<broken>`), bad)
+	for _, args := range [][]string{{"prune", custom, bad}, {"prune", os.DevNull}} {
+		if cli(args, io.Discard, io.Discard) != 1 {
+			t.Errorf("%v succeeded", args)
+		}
+		if got := runCLI(t, "history"); got != history {
+			t.Fatalf("history changed: %q", got)
+		}
+	}
+	runCLI(t, "prune", filepath.Join(dir, "rssopen", "feeds"), custom)
+	if got := runCLI(t, "history"); got != second+"\n"+first+"\n" {
+		t.Fatalf("combined history: %q", got)
+	}
+	runCLI(t, "prune")
+	if got := runCLI(t, "history"); got != first+"\n" {
+		t.Fatalf("default history: %q", got)
+	}
 }
 
 func TestOldestUnseen(t *testing.T) {

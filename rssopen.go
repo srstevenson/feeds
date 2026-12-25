@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/xml"
 	"errors"
@@ -30,7 +31,7 @@ func cli(args []string, out, stderr io.Writer) int {
 	command := "open"
 	if len(args) > 0 {
 		switch args[0] {
-		case "add", "edit", "open", "preview", "history":
+		case "add", "edit", "open", "preview", "history", "prune":
 			command, args = args[0], args[1:]
 		}
 	}
@@ -42,6 +43,7 @@ func cli(args []string, out, stderr io.Writer) int {
        rssopen add URL [feeds-file]
        rssopen edit [feeds-file]
        rssopen history
+       rssopen prune [feeds-file ...]
 Default feeds file: $XDG_CONFIG_HOME/rssopen/feeds or ~/.config/rssopen/feeds
   --limit n  maximum number of unseen links per run (default %d)
 `, defaultLimit)
@@ -63,6 +65,8 @@ Default feeds file: $XDG_CONFIG_HOME/rssopen/feeds or ~/.config/rssopen/feeds
 	}
 	var err error
 	switch {
+	case command == "prune":
+		err = prune(flags.Args())
 	case command == "add" && (flags.NArg() == 1 || flags.NArg() == 2):
 		err = addFeed(flags.Arg(0), flags.Arg(1))
 	case command == "history" && flags.NArg() == 0:
@@ -185,16 +189,20 @@ func readHistory() (string, []byte, error) {
 	return path, data, err
 }
 
-func run(path string, limit int, open bool, out io.Writer) (err error) {
-	path, err = feedsPath(path)
+func readFeeds(path string) (string, error) {
+	path, err := feedsPath(path)
 	if err != nil {
-		return err
+		return "", err
 	}
-	feeds, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
+	data, err := os.ReadFile(path)
+	return string(data), err
+}
 
+func run(path string, limit int, open bool, out io.Writer) (err error) {
+	feeds, err := readFeeds(path)
+	if err != nil {
+		return err
+	}
 	seenPath, data, err := readHistory()
 	if err != nil {
 		return err
@@ -220,7 +228,7 @@ func run(path string, limit int, open bool, out io.Writer) (err error) {
 		opener = "open"
 	}
 	var next time.Time
-	for _, link := range oldestUnseen(string(feeds), seen, limit) {
+	for _, link := range oldestUnseen(feeds, seen, limit) {
 		time.Sleep(time.Until(next))
 		if _, err := fmt.Fprintln(out, link); err != nil {
 			return err
@@ -241,8 +249,9 @@ func run(path string, limit int, open bool, out io.Writer) (err error) {
 	return nil
 }
 
-func oldestUnseen(feeds string, seen map[string]bool, limit int) []string {
+func fetchFeeds(feeds string) ([]entry, error) {
 	var entries []entry
+	var errs []error
 	for line := range strings.SplitSeq(feeds, "\n") {
 		source := strings.TrimSpace(line)
 		if source == "" || strings.HasPrefix(source, "#") {
@@ -250,15 +259,20 @@ func oldestUnseen(feeds string, seen map[string]bool, limit int) []string {
 		}
 		items, err := fetch(source)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "rssopen: %s: %v\n", source, err)
+			errs = append(errs, fmt.Errorf("%s: %w", source, err))
 			continue
 		}
-		for _, item := range items {
-			if !seen[item.link] {
-				entries = append(entries, item)
-			}
-		}
+		entries = append(entries, items...)
 	}
+	return entries, errors.Join(errs...)
+}
+
+func oldestUnseen(feeds string, seen map[string]bool, limit int) []string {
+	entries, err := fetchFeeds(feeds)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "rssopen:", err)
+	}
+	entries = slices.DeleteFunc(entries, func(e entry) bool { return seen[e.link] })
 	slices.SortStableFunc(entries, func(a, b entry) int { return a.date.Compare(b.date) })
 
 	// A URL may appear in multiple feeds with different dates.
@@ -273,6 +287,60 @@ func oldestUnseen(feeds string, seen map[string]bool, limit int) []string {
 		}
 	}
 	return links
+}
+
+func prune(paths []string) error {
+	path, data, err := readHistory()
+	if err != nil || len(data) == 0 {
+		return err
+	}
+	if len(paths) == 0 {
+		paths = []string{""}
+	}
+	current := make(map[string]bool)
+	for _, name := range paths {
+		feeds, err := readFeeds(name)
+		if err != nil {
+			return err
+		}
+		entries, err := fetchFeeds(feeds)
+		if err != nil {
+			return fmt.Errorf("cannot prune: %w", err)
+		}
+		for _, item := range entries {
+			current[item.link] = true
+		}
+	}
+	if len(current) == 0 {
+		return errors.New("cannot prune: no links found in enabled feeds")
+	}
+	var kept bytes.Buffer
+	for line := range bytes.Lines(data) {
+		if current[string(bytes.TrimSuffix(line, []byte("\n")))] {
+			kept.Write(line)
+		}
+	}
+	if kept.Len() == len(data) {
+		return nil
+	}
+	file, err := os.CreateTemp(filepath.Dir(path), "seen-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(file.Name())
+	_, err = file.Write(kept.Bytes())
+	if err := errors.Join(err, file.Close()); err != nil {
+		return err
+	}
+	// Another run may have opened links while we were fetching feeds.
+	latest, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(latest, data) {
+		return errors.New("history changed during pruning; try again")
+	}
+	return os.Rename(file.Name(), path)
 }
 
 var client = http.Client{Timeout: 20 * time.Second}
