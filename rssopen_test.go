@@ -175,6 +175,26 @@ echo "$1" >> "$LOG"
 	check("attempts", attempts)
 }
 
+func TestHistoryLock(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", dir)
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	writeFile(t, filepath.Join(dir, "rssopen", "feeds"), "", 0600)
+	lock, err := lockHistory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	for _, command := range []string{"open", "prune"} {
+		var stderr strings.Builder
+		if cli([]string{command}, io.Discard, &stderr) != 1 || !strings.Contains(stderr.String(), "history is in use") {
+			t.Errorf("%s did not report a busy history: %s", command, stderr.String())
+		}
+	}
+	runCLI(t, "preview")
+	runCLI(t, "history")
+}
+
 func TestPrune(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", dir)

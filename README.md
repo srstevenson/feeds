@@ -73,6 +73,9 @@ stderr and continues. URLs which failed to open are not marked as seen.
 history in `$XDG_STATE_HOME/rssopen/seen` or, by default,
 `~/.local/state/rssopen/seen`.
 
+Only one `open` or `prune` command can run at a time. You can still use
+`preview` and `history` while either command runs.
+
 `rssopen prune` removes URLs from history that no longer appear in any enabled
 feed. If a removed URL reappears, rssopen will open it again. Pruning leaves
 history unchanged if any feed fails to load or no links are found.

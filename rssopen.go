@@ -18,6 +18,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -66,6 +67,14 @@ Feeds file: $XDG_CONFIG_HOME/rssopen/feeds or ~/.config/rssopen/feeds
 	if flags.NArg() != wantArgs {
 		flags.Usage()
 		return 2
+	}
+	if command == "open" || command == "prune" {
+		lock, err := lockHistory()
+		if err != nil {
+			fmt.Fprintln(stderr, "rssopen:", err)
+			return 1
+		}
+		defer lock.Close()
 	}
 	var err error
 	switch command {
@@ -166,6 +175,29 @@ func editFeeds() error {
 	return cmd.Run()
 }
 
+// Lock a separate file because prune replaces the history file by renaming it.
+func lockHistory() (*os.File, error) {
+	path, err := xdgPath("XDG_STATE_HOME", ".local/state", "seen.lock")
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return nil, err
+	}
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		file.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return nil, errors.New("history is in use; try again later")
+		}
+		return nil, err
+	}
+	return file, nil
+}
+
 func readHistory() (string, []byte, error) {
 	path, err := xdgPath("XDG_STATE_HOME", ".local/state", "seen")
 	if err != nil {
@@ -198,9 +230,6 @@ func run(limit int, open bool, out io.Writer) (err error) {
 	}
 	var file *os.File
 	if open {
-		if err := os.MkdirAll(filepath.Dir(seenPath), 0700); err != nil {
-			return err
-		}
 		file, err = os.OpenFile(seenPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
 		if err != nil {
 			return err
