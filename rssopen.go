@@ -244,8 +244,11 @@ func run(limit int, open bool, out, stderr io.Writer) (err error) {
 		}
 		defer func() { err = errors.Join(err, file.Close()) }()
 	}
-	entries, err := fetchFeeds(feeds)
+	entries, loaded, err := fetchFeeds(feeds)
 	if err != nil {
+		if loaded == 0 {
+			return err
+		}
 		fmt.Fprintln(stderr, "rssopen:", err)
 	}
 	opener := "xdg-open"
@@ -253,7 +256,9 @@ func run(limit int, open bool, out, stderr io.Writer) (err error) {
 		opener = "open"
 	}
 	var next time.Time
-	for _, link := range oldestUnseen(entries, data, limit) {
+	links := oldestUnseen(entries, data, limit)
+	failed := 0
+	for _, link := range links {
 		time.Sleep(time.Until(next))
 		if _, err := fmt.Fprintln(out, link); err != nil {
 			return err
@@ -264,6 +269,7 @@ func run(limit int, open bool, out, stderr io.Writer) (err error) {
 		err := exec.Command(opener, link).Run()
 		next = time.Now().Add(time.Second)
 		if err != nil {
+			failed++
 			fmt.Fprintf(stderr, "rssopen: opening %s: %v\n", link, err)
 			continue
 		}
@@ -272,11 +278,15 @@ func run(limit int, open bool, out, stderr io.Writer) (err error) {
 		}
 		data = nil
 	}
+	if failed > 0 && failed == len(links) {
+		return errors.New("failed to open any links")
+	}
 	return nil
 }
 
-func fetchFeeds(feeds string) ([]entry, error) {
+func fetchFeeds(feeds string) ([]entry, int, error) {
 	var entries []entry
+	var loaded int
 	var errs []error
 	for line := range strings.SplitSeq(feeds, "\n") {
 		source := strings.TrimSpace(line)
@@ -288,9 +298,10 @@ func fetchFeeds(feeds string) ([]entry, error) {
 			errs = append(errs, fmt.Errorf("%s: %w", source, err))
 			continue
 		}
+		loaded++
 		entries = append(entries, items...)
 	}
-	return entries, errors.Join(errs...)
+	return entries, loaded, errors.Join(errs...)
 }
 
 func oldestUnseen(entries []entry, history []byte, limit int) []string {
@@ -325,7 +336,7 @@ func prune() error {
 	if err != nil {
 		return err
 	}
-	entries, err := fetchFeeds(feeds)
+	entries, _, err := fetchFeeds(feeds)
 	if err != nil {
 		return fmt.Errorf("cannot prune: %w", err)
 	}

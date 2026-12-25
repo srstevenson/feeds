@@ -179,6 +179,13 @@ echo "$1" >> "$LOG"
 	}
 	runCLI(t)
 	check("attempts", attempts)
+
+	t.Setenv("FAIL", retry)
+	writeFile(t, filepath.Join(dir, "state", "rssopen", "seen"), post+"\n", 0600)
+	if code := cli(nil, io.Discard, io.Discard); code != 1 {
+		t.Errorf("all browser attempts failed: exit %d, want 1", code)
+	}
+	check("state/rssopen/seen", post+"\n")
 }
 
 func TestHistoryLock(t *testing.T) {
@@ -253,7 +260,7 @@ func TestFeedDates(t *testing.T) {
 		<entry><link href="last"/><published>invalid</published><updated>2026-01-03T00:00:00Z</updated></entry>
 		<entry><link href="first"/><published>2026-01-01T00:00:00Z</published><updated>2026-01-04T00:00:00Z</updated></entry>
 	</feed>`)
-	entries, err := fetchFeeds(rss + "\n" + atom)
+	entries, _, err := fetchFeeds(rss + "\n" + atom)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -270,7 +277,16 @@ func TestBrokenFeed(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	t.Setenv("XDG_STATE_HOME", dir)
-	writeFile(t, filepath.Join(dir, "rssopen", "feeds"), broken+"\n"+valid, 0600)
+	path := filepath.Join(dir, "rssopen", "feeds")
+	writeFile(t, path, broken, 0600)
+	for _, command := range []string{"open", "preview"} {
+		if code := cli([]string{command}, io.Discard, io.Discard); code != 1 {
+			t.Errorf("%s with all feeds broken: exit %d, want 1", command, code)
+		}
+	}
+	writeFile(t, path, broken+"\n"+serveFeed(t, `<feed/>`), 0600)
+	runCLI(t, "preview")
+	writeFile(t, path, broken+"\n"+valid, 0600)
 	var out, stderr strings.Builder
 	if code := cli([]string{"preview"}, &out, &stderr); code != 0 || !strings.Contains(stderr.String(), broken) {
 		t.Fatalf("preview: exit %d, stderr: %s", code, stderr.String())

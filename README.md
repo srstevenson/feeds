@@ -65,7 +65,9 @@ rssopen preview --limit 5
 ```
 
 If a feed cannot be fetched or a URL fails to open, rssopen reports the error on
-stderr and continues. URLs which failed to open are not marked as seen.
+stderr and continues. It only marks URLs as seen if they open successfully.
+`open` and `preview` exit with status 1 if every enabled feed fails to load.
+`open` also exits with status 1 if every attempt to open a URL fails.
 
 ## History
 
