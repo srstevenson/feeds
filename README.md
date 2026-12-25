@@ -23,11 +23,12 @@ set, rssopen uses `$XDG_CONFIG_HOME/rssopen/feeds` instead. It creates the file
 if needed. The editor defaults to `$VISUAL`, falling back to `$EDITOR` and
 finally `vi`.
 
-Enter one feed URL per line. For example:
+Enter one feed URL per line. To disable a feed, put `#` at the start of its
+line:
 
 ```text
 https://go.dev/blog/feed.atom
-https://xkcd.com/rss.xml
+# https://xkcd.com/rss.xml
 https://www.youtube.com/@Computerphile
 ```
 

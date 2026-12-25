@@ -176,7 +176,7 @@ func oldestUnseen(feeds string, seen map[string]bool, limit int) []string {
 	var entries []entry
 	for line := range strings.SplitSeq(feeds, "\n") {
 		source := strings.TrimSpace(line)
-		if source == "" {
+		if source == "" || strings.HasPrefix(source, "#") {
 			continue
 		}
 		items, err := fetch(source)
