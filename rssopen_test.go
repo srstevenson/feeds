@@ -197,7 +197,7 @@ func TestHistoryLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer lock.Close()
+	defer closeQuietly(lock)
 	for _, command := range []string{"open", "prune"} {
 		var stderr strings.Builder
 		if cli([]string{command}, io.Discard, &stderr) != 1 || !strings.Contains(stderr.String(), "history is in use") {

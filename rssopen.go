@@ -36,7 +36,7 @@ func cli(args []string, out, stderr io.Writer) int {
 	flags := flag.NewFlagSet("rssopen", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	flags.Usage = func() {
-		fmt.Fprintf(stderr, `Usage: rssopen [open] [--limit n]
+		_, _ = fmt.Fprintf(stderr, `Usage: rssopen [open] [--limit n]
        rssopen preview [--limit n]
        rssopen add URL
        rssopen edit
@@ -57,7 +57,7 @@ Feeds file: $XDG_CONFIG_HOME/rssopen/feeds or ~/.config/rssopen/feeds
 		return 2
 	}
 	if limit < 1 {
-		fmt.Fprintln(stderr, "rssopen: --limit must be at least 1")
+		_, _ = fmt.Fprintln(stderr, "rssopen: --limit must be at least 1")
 		return 2
 	}
 	wantArgs := 0
@@ -71,10 +71,10 @@ Feeds file: $XDG_CONFIG_HOME/rssopen/feeds or ~/.config/rssopen/feeds
 	if command == "open" || command == "prune" {
 		lock, err := lockHistory()
 		if err != nil {
-			fmt.Fprintln(stderr, "rssopen:", err)
+			_, _ = fmt.Fprintln(stderr, "rssopen:", err)
 			return 1
 		}
-		defer lock.Close()
+		defer closeQuietly(lock)
 	}
 	var err error
 	switch command {
@@ -97,10 +97,14 @@ Feeds file: $XDG_CONFIG_HOME/rssopen/feeds or ~/.config/rssopen/feeds
 		return 2
 	}
 	if err != nil {
-		fmt.Fprintln(stderr, "rssopen:", err)
+		_, _ = fmt.Fprintln(stderr, "rssopen:", err)
 		return 1
 	}
 	return 0
+}
+
+func closeQuietly(c io.Closer) {
+	_ = c.Close()
 }
 
 func xdgPath(key, fallback, name string) (string, error) {
@@ -197,7 +201,7 @@ func lockHistory() (*os.File, error) {
 		return nil, err
 	}
 	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		file.Close()
+		_ = file.Close()
 		if errors.Is(err, syscall.EWOULDBLOCK) {
 			return nil, errors.New("history is in use; try again later")
 		}
@@ -249,7 +253,7 @@ func run(limit int, open bool, out, stderr io.Writer) (err error) {
 		if loaded == 0 {
 			return err
 		}
-		fmt.Fprintln(stderr, "rssopen:", err)
+		_, _ = fmt.Fprintln(stderr, "rssopen:", err)
 	}
 	opener := "xdg-open"
 	if runtime.GOOS == "darwin" {
@@ -269,7 +273,7 @@ func run(limit int, open bool, out, stderr io.Writer) (err error) {
 		}
 		if err := exec.Command(opener, link).Run(); err != nil {
 			failed++
-			fmt.Fprintf(stderr, "rssopen: opening %s: %v\n", link, err)
+			_, _ = fmt.Fprintf(stderr, "rssopen: opening %s: %v\n", link, err)
 			continue
 		}
 		if err := appendLine(file, data, link); err != nil {
@@ -359,7 +363,7 @@ func prune() error {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(file.Name())
+	defer func() { _ = os.Remove(file.Name()) }()
 	_, err = file.Write(kept.Bytes())
 	if err := errors.Join(err, file.Close()); err != nil {
 		return err
@@ -427,7 +431,7 @@ func feedURL(source string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		defer resp.Body.Close()
+		defer closeQuietly(resp.Body)
 		page, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 		if err != nil {
 			return "", err
@@ -521,7 +525,7 @@ func fetch(source string) ([]entry, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer closeQuietly(resp.Body)
 	var feed struct {
 		XMLName xml.Name
 		Base    string `xml:"http://www.w3.org/XML/1998/namespace base,attr"`
