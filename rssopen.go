@@ -19,9 +19,12 @@ import (
 	"time"
 )
 
+const defaultLimit = 10
+
 func main() {
+	limit := flag.Int("limit", defaultLimit, "maximum number of unseen links to open per run")
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "Usage: rssopen [feeds-file] (default: $XDG_CONFIG_HOME/rssopen/feeds or ~/.config/rssopen/feeds)")
+		fmt.Fprintln(os.Stderr, "Usage: rssopen [-limit n] [feeds-file] (default: $XDG_CONFIG_HOME/rssopen/feeds or ~/.config/rssopen/feeds)")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -29,7 +32,11 @@ func main() {
 		flag.Usage()
 		os.Exit(2)
 	}
-	if err := run(flag.Arg(0)); err != nil {
+	if *limit < 1 {
+		fmt.Fprintln(os.Stderr, "rssopen: -limit must be at least 1")
+		os.Exit(2)
+	}
+	if err := run(flag.Arg(0), *limit); err != nil {
 		fmt.Fprintln(os.Stderr, "rssopen:", err)
 		os.Exit(1)
 	}
@@ -46,7 +53,7 @@ func xdgHome(key, fallback string) (string, error) {
 	return filepath.Join(home, fallback), nil
 }
 
-func run(path string) (err error) {
+func run(path string, limit int) (err error) {
 	if path == "" {
 		config, err := xdgHome("XDG_CONFIG_HOME", ".config")
 		if err != nil {
@@ -86,7 +93,7 @@ func run(path string) (err error) {
 		opener = "open"
 	}
 	var next time.Time
-	for _, link := range oldestUnseen(string(feeds), seen) {
+	for _, link := range oldestUnseen(string(feeds), seen, limit) {
 		time.Sleep(time.Until(next))
 		if _, err := fmt.Println(link); err != nil {
 			return err
@@ -104,8 +111,7 @@ func run(path string) (err error) {
 	return nil
 }
 
-func oldestUnseen(feeds string, seen map[string]bool) []string {
-	const limit = 10
+func oldestUnseen(feeds string, seen map[string]bool, limit int) []string {
 	var entries []entry
 	for line := range strings.SplitSeq(feeds, "\n") {
 		source := strings.TrimSpace(line)
