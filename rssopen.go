@@ -94,27 +94,20 @@ Feeds file: $XDG_CONFIG_HOME/rssopen/feeds or ~/.config/rssopen/feeds
 	return 0
 }
 
-func xdgHome(key, fallback string) (string, error) {
-	if dir := os.Getenv(key); filepath.IsAbs(dir) {
-		return dir, nil
+func xdgPath(key, fallback, name string) (string, error) {
+	dir := os.Getenv(key)
+	if !filepath.IsAbs(dir) {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		dir = filepath.Join(home, fallback)
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(home, fallback), nil
-}
-
-func feedsPath() (string, error) {
-	config, err := xdgHome("XDG_CONFIG_HOME", ".config")
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(config, "rssopen", "feeds"), nil
+	return filepath.Join(dir, "rssopen", name), nil
 }
 
 func openFeeds() (*os.File, error) {
-	path, err := feedsPath()
+	path, err := xdgPath("XDG_CONFIG_HOME", ".config", "feeds")
 	if err != nil {
 		return nil, err
 	}
@@ -174,11 +167,10 @@ func editFeeds() error {
 }
 
 func readHistory() (string, []byte, error) {
-	state, err := xdgHome("XDG_STATE_HOME", ".local/state")
+	path, err := xdgPath("XDG_STATE_HOME", ".local/state", "seen")
 	if err != nil {
 		return "", nil, err
 	}
-	path := filepath.Join(state, "rssopen", "seen")
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		err = nil
@@ -187,7 +179,7 @@ func readHistory() (string, []byte, error) {
 }
 
 func readFeeds() (string, error) {
-	path, err := feedsPath()
+	path, err := xdgPath("XDG_CONFIG_HOME", ".config", "feeds")
 	if err != nil {
 		return "", err
 	}
