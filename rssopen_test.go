@@ -163,6 +163,7 @@ echo "$1" >> "$LOG"
 	check("attempts", retry+"\n"+post+"\n")
 	check("state/rssopen/seen", post+"\n")
 
+	writeFile(t, filepath.Join(dir, "state", "rssopen", "seen"), post, 0600)
 	runCLI(t)
 	const attempts = retry + "\n" + post + "\n" + retry + "\n"
 	check("attempts", attempts)

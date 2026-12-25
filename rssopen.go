@@ -149,10 +149,14 @@ func addFeed(source string) (err error) {
 			return fmt.Errorf("%s is disabled in %s", source, file.Name())
 		}
 	}
+	return appendLine(file, data, source)
+}
+
+func appendLine(file *os.File, data []byte, line string) error {
 	if len(data) > 0 && data[len(data)-1] != '\n' {
-		source = "\n" + source
+		line = "\n" + line
 	}
-	_, err = fmt.Fprintln(file, source)
+	_, err := fmt.Fprintln(file, line)
 	return err
 }
 
@@ -260,9 +264,10 @@ func run(limit int, open bool, out io.Writer) (err error) {
 			fmt.Fprintf(os.Stderr, "rssopen: opening %s: %v\n", link, err)
 			continue
 		}
-		if _, err := fmt.Fprintln(file, link); err != nil {
+		if err := appendLine(file, data, link); err != nil {
 			return err
 		}
+		data = nil
 	}
 	return nil
 }
