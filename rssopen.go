@@ -249,12 +249,16 @@ func run(limit int, open bool, out io.Writer) (err error) {
 		seen[line] = true
 	}
 
+	entries, err := fetchFeeds(feeds)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "rssopen:", err)
+	}
 	opener := "xdg-open"
 	if runtime.GOOS == "darwin" {
 		opener = "open"
 	}
 	var next time.Time
-	for _, link := range oldestUnseen(feeds, seen, limit) {
+	for _, link := range oldestUnseen(entries, seen, limit) {
 		time.Sleep(time.Until(next))
 		if _, err := fmt.Fprintln(out, link); err != nil {
 			return err
@@ -294,11 +298,7 @@ func fetchFeeds(feeds string) ([]entry, error) {
 	return entries, errors.Join(errs...)
 }
 
-func oldestUnseen(feeds string, seen map[string]bool, limit int) []string {
-	entries, err := fetchFeeds(feeds)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "rssopen:", err)
-	}
+func oldestUnseen(entries []entry, seen map[string]bool, limit int) []string {
 	entries = slices.DeleteFunc(entries, func(e entry) bool { return seen[e.link] })
 	slices.SortStableFunc(entries, func(a, b entry) int { return a.date.Compare(b.date) })
 

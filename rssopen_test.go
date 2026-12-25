@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func serveFeed(t *testing.T, body string) string {
@@ -229,24 +229,14 @@ func TestPrune(t *testing.T) {
 }
 
 func TestOldestUnseen(t *testing.T) {
-	feed := func(posts string) string {
-		var b strings.Builder
-		b.WriteString(`<feed xml:base="https://example.org/">`)
-		for _, post := range strings.Fields(posts) {
-			day, path, _ := strings.Cut(post, ":")
-			fmt.Fprintf(&b, `<entry><published>2026-01-%sT00:00:00Z</published><link href="%s"/></entry>`, day, path)
-		}
-		b.WriteString("</feed>")
-		return serveFeed(t, b.String())
+	at := func(day int) time.Time { return time.Date(2026, time.January, day, 0, 0, 0, 0, time.UTC) }
+	// The second duplicate is older. Equal dates retain feed order.
+	entries := []entry{
+		{"overflow", at(7)}, {"duplicate", at(5)}, {"first", at(4)}, {"six", at(6)},
+		{"seen", at(1)}, {"two", at(2)}, {"second", at(4)}, {"duplicate", at(3)},
 	}
-	// The duplicate is older in the second feed. Equal dates retain feed order.
-	feeds := feed("07:overflow 05:duplicate 04:first 06:six") + "\n" +
-		feed("01:seen 02:two 04:second 03:duplicate")
-	got := oldestUnseen(feeds, map[string]bool{"https://example.org/seen": true}, 5)
-	const base = "https://example.org/"
-	want := []string{
-		base + "two", base + "duplicate", base + "first", base + "second", base + "six",
-	}
+	got := oldestUnseen(entries, map[string]bool{"seen": true}, 5)
+	want := []string{"two", "duplicate", "first", "second", "six"}
 	if !slices.Equal(got, want) {
 		t.Errorf("got %v, want %v", got, want)
 	}
@@ -260,7 +250,11 @@ func TestFeedDates(t *testing.T) {
 		<entry><link href="last"/><published>invalid</published><updated>2026-01-03T00:00:00Z</updated></entry>
 		<entry><link href="first"/><published>2026-01-01T00:00:00Z</published><updated>2026-01-04T00:00:00Z</updated></entry>
 	</feed>`)
-	got := oldestUnseen(rss+"\n"+atom, nil, defaultLimit)
+	entries, err := fetchFeeds(rss + "\n" + atom)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := oldestUnseen(entries, nil, defaultLimit)
 	want := []string{"https://example.org/first", "https://example.org/middle", "https://example.org/last"}
 	if !slices.Equal(got, want) {
 		t.Errorf("got %v, want %v", got, want)
@@ -270,7 +264,11 @@ func TestFeedDates(t *testing.T) {
 func TestBrokenFeed(t *testing.T) {
 	broken := serveFeed(t, `<feed><entry>`)
 	valid := serveFeed(t, `<feed><entry><link href="https://example.org/post"/></entry></feed>`)
-	got := oldestUnseen(broken+"\n"+valid, nil, defaultLimit)
+	entries, err := fetchFeeds(broken + "\n" + valid)
+	if err == nil {
+		t.Fatal("expected a feed error")
+	}
+	got := oldestUnseen(entries, nil, defaultLimit)
 	if !slices.Equal(got, []string{"https://example.org/post"}) {
 		t.Errorf("expected only the post from the valid feed, got %v", got)
 	}
@@ -287,7 +285,11 @@ func TestFeedLinks(t *testing.T) {
 		<entry><link href="ftp://example.org/file"/></entry>
 		<entry><link href="http://example.org/other"/></entry>
 	</feed>`)
-	got := oldestUnseen(feed, nil, defaultLimit)
+	entries, err := fetch(feed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := oldestUnseen(entries, nil, defaultLimit)
 	want := []string{"https://example.org/post", "http://example.org/other"}
 	if !slices.Equal(got, want) {
 		t.Errorf("got %v, want %v", got, want)
