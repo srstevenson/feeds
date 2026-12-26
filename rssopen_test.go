@@ -58,7 +58,7 @@ echo https://example.org/feed >> "$1"
 func runCLI(t *testing.T, args ...string) string {
 	t.Helper()
 	var out, stderr strings.Builder
-	if code := cli(args, &out, &stderr); code != 0 {
+	if code := cli(args, strings.NewReader(""), &out, &stderr); code != 0 {
 		t.Fatalf("rssopen %v: exit %d: %s", args, code, stderr.String())
 	}
 	return out.String()
@@ -79,7 +79,7 @@ func TestUsageErrors(t *testing.T) {
 		{"prune", "--limit", "1"},
 		{"history", "--plain"},
 	} {
-		if code := cli(args, io.Discard, io.Discard); code != 2 {
+		if code := cli(args, nil, io.Discard, io.Discard); code != 2 {
 			t.Errorf("%v: exit %d, want 2", args, code)
 		}
 	}
@@ -101,7 +101,7 @@ func TestAdd(t *testing.T) {
 	writeFile(t, path, original, 0600)
 	runCLI(t, "add", active)
 	for _, invalid := range []string{disabled, "bad", source + "\n" + source} {
-		if cli([]string{"add", invalid}, io.Discard, io.Discard) != 1 {
+		if cli([]string{"add", invalid}, nil, io.Discard, io.Discard) != 1 {
 			t.Errorf("accepted %q", invalid)
 		}
 	}
@@ -133,11 +133,9 @@ func TestRedirectedOutput(t *testing.T) {
 	}
 }
 
-func TestRun(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("HOME", "")
-	t.Setenv("XDG_CONFIG_HOME", dir)
-	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
+func stubBrowser(t *testing.T, dir string) {
+	t.Helper()
+	t.Setenv("FAIL", "")
 	t.Setenv("PATH", dir)
 	t.Setenv("LOG", filepath.Join(dir, "attempts"))
 	for _, opener := range []string{"open", "xdg-open"} {
@@ -146,6 +144,14 @@ echo "$1" >> "$LOG"
 [ "$1" != "$FAIL" ]
 `, 0700)
 	}
+}
+
+func TestRun(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", "")
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
+	stubBrowser(t, dir)
 	const retry = "https://example.org/retry"
 	const post = "https://example.org/post"
 	writeFile(t, filepath.Join(dir, "rssopen", "feeds"), serveFeed(t, `<feed>
@@ -167,7 +173,7 @@ echo "$1" >> "$LOG"
 	}
 	t.Setenv("FAIL", retry)
 	var stderr strings.Builder
-	if code := cli([]string{"open"}, io.Discard, &stderr); code != 0 || !strings.Contains(stderr.String(), retry) {
+	if code := cli([]string{"open"}, nil, io.Discard, &stderr); code != 0 || !strings.Contains(stderr.String(), retry) {
 		t.Fatalf("open: exit %d, stderr: %s", code, stderr.String())
 	}
 	check("attempts", retry+"\n"+post+"\n")
@@ -182,7 +188,7 @@ echo "$1" >> "$LOG"
 	check("state/rssopen/seen", post+"\n")
 
 	writeFile(t, filepath.Join(dir, "state", "rssopen", "seen"), post, 0600)
-	runCLI(t, "--plain")
+	runCLI(t, "open", "--plain")
 	const attempts = retry + "\n" + post + "\n" + retry + "\n"
 	check("attempts", attempts)
 	check("state/rssopen/seen", post+"\n"+retry+"\n")
@@ -195,7 +201,7 @@ echo "$1" >> "$LOG"
 
 	t.Setenv("FAIL", retry)
 	writeFile(t, filepath.Join(dir, "state", "rssopen", "seen"), post+"\n", 0600)
-	if code := cli(nil, io.Discard, io.Discard); code != 1 {
+	if code := cli([]string{"open"}, nil, io.Discard, io.Discard); code != 1 {
 		t.Errorf("all browser attempts failed: exit %d, want 1", code)
 	}
 	check("state/rssopen/seen", post+"\n")
@@ -211,9 +217,9 @@ func TestHistoryLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer closeQuietly(lock)
-	for _, command := range []string{"open", "prune"} {
+	for _, command := range []string{"queue", "open", "prune"} {
 		var stderr strings.Builder
-		if cli([]string{command}, io.Discard, &stderr) != 1 || !strings.Contains(stderr.String(), "history is in use") {
+		if cli([]string{command}, nil, io.Discard, &stderr) != 1 || !strings.Contains(stderr.String(), "history is in use") {
 			t.Errorf("%s did not report a busy history: %s", command, stderr.String())
 		}
 	}
@@ -237,7 +243,7 @@ func TestPrune(t *testing.T) {
 		"# " + a,
 	} {
 		writeFile(t, filepath.Join(dir, "rssopen", "feeds"), feeds, 0600)
-		if cli([]string{"prune"}, io.Discard, io.Discard) != 1 {
+		if cli([]string{"prune"}, nil, io.Discard, io.Discard) != 1 {
 			t.Errorf("prune succeeded for %q", feeds)
 		}
 		if got := runCLI(t, "history"); got != history {
@@ -303,7 +309,7 @@ func TestBrokenFeed(t *testing.T) {
 	path := filepath.Join(dir, "rssopen", "feeds")
 	writeFile(t, path, broken, 0600)
 	for _, command := range []string{"open", "preview"} {
-		if code := cli([]string{command}, io.Discard, io.Discard); code != 1 {
+		if code := cli([]string{command}, nil, io.Discard, io.Discard); code != 1 {
 			t.Errorf("%s with all feeds broken: exit %d, want 1", command, code)
 		}
 	}
@@ -311,7 +317,7 @@ func TestBrokenFeed(t *testing.T) {
 	runCLI(t, "preview")
 	writeFile(t, path, broken+"\n"+valid, 0600)
 	var out, stderr strings.Builder
-	if code := cli([]string{"preview"}, &out, &stderr); code != 0 || !strings.Contains(stderr.String(), broken) {
+	if code := cli([]string{"preview"}, nil, &out, &stderr); code != 0 || !strings.Contains(stderr.String(), broken) {
 		t.Fatalf("preview: exit %d, stderr: %s", code, stderr.String())
 	}
 	if got := out.String(); got != "https://example.org/post\n" {

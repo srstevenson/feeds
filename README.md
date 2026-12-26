@@ -1,8 +1,8 @@
 # rssopen
 
-rssopen opens links from RSS and Atom feeds in your default browser, oldest
-first. It keeps a record of the URLs it has opened so you don't get the same
-articles each time you run it.
+rssopen shows you links from RSS and Atom feeds, oldest first. Choose which
+ones to open in your default browser as you go. rssopen remembers the links
+you open or dismiss.
 
 ## Installation
 
@@ -49,21 +49,44 @@ enable it, run `rssopen edit` and remove the `#`.
 For YouTube channel URLs like Computerphile's, rssopen opens long-form videos
 and skips Shorts.
 
+## Building a reading queue
+
+Run `rssopen` or `rssopen queue` to go through unseen links one at a time.
+Type a letter and press Enter at each prompt:
+
+```text
+[3/24] The Go Blog
+Go 1.26 is released
+https://go.dev/blog/go1.26
+
+Queued: 2 | Videos: 1 | Known duration: 14:32
+[a]dd  [s]kip  [d]ismiss  [o]pen queue  [q]uit >
+```
+
+- `a` adds the link to the queue without opening it.
+- `s` skips the link until the next run.
+- `d` marks the link as seen immediately, without opening it.
+- `o` opens the queued links and exits. The link at the prompt stays unseen.
+- `q` quits and discards the queue. Dismissed links stay dismissed.
+
+When you reach the last link or fill the queue, rssopen asks whether to open
+it or quit. The queue holds ten links by default. Use `rssopen --limit 5` to
+queue up to five. Skipped and dismissed links don't count towards the limit.
+
+rssopen shows durations when the feed supplies them and adds them up for the
+queue. YouTube feeds usually omit video lengths.
+
 ## Opening and previewing links
 
-Run `rssopen` or `rssopen open` to open the ten oldest unseen links across all
-enabled feeds:
-
-```sh
-rssopen
-```
+Run `rssopen open` to open the ten oldest unseen links across all enabled
+feeds without prompting.
 
 rssopen waits a second between browser launches. It marks a URL as seen only if
 it opens successfully. To change the number of links opened at a time, use
 `--limit`:
 
 ```sh
-rssopen --limit 5
+rssopen open --limit 5
 ```
 
 `rssopen preview` lists the links that would open without marking them as seen.
@@ -82,19 +105,19 @@ Use `--plain` to print URLs instead. rssopen also prints URLs when you pipe or
 redirect the output, when `TERM=dumb` or when an article has no title.
 
 If a feed cannot be fetched or a URL fails to open, rssopen reports the error on
-stderr and continues. `open` and `preview` exit with status 1 if every enabled
-feed fails to load. `open` also exits with status 1 if every attempt to open a
-URL fails.
+stderr and continues. `queue`, `open` and `preview` exit with status 1 if every
+feed fails to load. `queue` and `open` also exit with status 1 if every attempt
+to open a URL fails.
 
 ## History
 
-`rssopen history` prints URLs in the order rssopen opened them. rssopen stores
-this history in `~/.local/state/rssopen/seen`. If `$XDG_STATE_HOME` is set, it
-uses `$XDG_STATE_HOME/rssopen/seen` instead.
+`rssopen history` lists URLs in the order you opened or dismissed them.
+rssopen stores this history in `~/.local/state/rssopen/seen`. If
+`$XDG_STATE_HOME` is set, it uses `$XDG_STATE_HOME/rssopen/seen` instead.
 
 `rssopen prune` removes URLs from history that no longer appear in any enabled
-feed. If a removed URL reappears, rssopen will open it again. Pruning leaves
+feed. If a removed URL reappears, rssopen treats it as unseen. Pruning leaves
 history unchanged if any feed fails to load or no links are found.
 
-Only one `open` or `prune` command can run at a time. You can still use
-`preview` and `history` while either command runs.
+Only one `queue`, `open` or `prune` command can run at a time. You can still
+use `preview` and `history` while any of them runs.

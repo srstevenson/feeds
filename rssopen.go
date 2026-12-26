@@ -26,31 +26,32 @@ import (
 const defaultLimit = 10
 
 func main() {
-	os.Exit(cli(os.Args[1:], os.Stdout, os.Stderr))
+	os.Exit(cli(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }
 
-func cli(args []string, out, stderr io.Writer) int {
-	command := "open"
+func cli(args []string, in io.Reader, out, stderr io.Writer) int {
+	command := "queue"
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		command, args = args[0], args[1:]
 	}
 	flags := flag.NewFlagSet("rssopen", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	flags.Usage = func() {
-		_, _ = fmt.Fprintf(stderr, `Usage: rssopen [open] [--limit n] [--plain]
+		_, _ = fmt.Fprintf(stderr, `Usage: rssopen [queue] [--limit n] [--plain]
+       rssopen open [--limit n] [--plain]
        rssopen preview [--limit n] [--plain]
        rssopen add URL
        rssopen edit
        rssopen history
        rssopen prune
 Feeds file: $XDG_CONFIG_HOME/rssopen/feeds or ~/.config/rssopen/feeds
-  --limit n  maximum number of unseen links per run (default %d)
+  --limit n  maximum links to queue, open or preview (default %d)
   --plain    print URLs instead of clickable titles
 `, defaultLimit)
 	}
 	limit := defaultLimit
 	var plain bool
-	if command == "open" || command == "preview" {
+	if command == "queue" || command == "open" || command == "preview" {
 		flags.BoolVar(&plain, "plain", false, "")
 		flags.IntVar(&limit, "limit", defaultLimit, "")
 	}
@@ -72,7 +73,7 @@ Feeds file: $XDG_CONFIG_HOME/rssopen/feeds or ~/.config/rssopen/feeds
 		flags.Usage()
 		return 2
 	}
-	if command == "open" || command == "prune" {
+	if command == "queue" || command == "open" || command == "prune" {
 		lock, err := lockHistory()
 		if err != nil {
 			_, _ = fmt.Fprintln(stderr, "rssopen:", err)
@@ -94,8 +95,8 @@ Feeds file: $XDG_CONFIG_HOME/rssopen/feeds or ~/.config/rssopen/feeds
 		}
 	case "edit":
 		err = editFeeds()
-	case "open", "preview":
-		err = run(limit, command == "open", !plain && useHyperlinks(out), out, stderr)
+	case "queue", "open", "preview":
+		err = run(command, limit, !plain && useHyperlinks(out), in, out, stderr)
 	default:
 		flags.Usage()
 		return 2
@@ -244,7 +245,7 @@ func useHyperlinks(out io.Writer) bool {
 	return err == nil && info.Mode()&os.ModeCharDevice != 0
 }
 
-func run(limit int, open, hyperlinks bool, out, stderr io.Writer) (err error) {
+func run(command string, limit int, hyperlinks bool, in io.Reader, out, stderr io.Writer) (err error) {
 	feeds, err := readFeeds()
 	if err != nil {
 		return err
@@ -254,6 +255,7 @@ func run(limit int, open, hyperlinks bool, out, stderr io.Writer) (err error) {
 		return err
 	}
 	var file *os.File
+	open := command != "preview"
 	if open {
 		file, err = os.OpenFile(seenPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
 		if err != nil {
@@ -272,7 +274,21 @@ func run(limit int, open, hyperlinks bool, out, stderr io.Writer) (err error) {
 	if runtime.GOOS == "darwin" {
 		opener = "open"
 	}
-	selected := oldestUnseen(entries, data, limit)
+	markSeen := func(link string) error {
+		err := appendLine(file, data, link)
+		data = nil
+		return err
+	}
+	var selected []entry
+	if command == "queue" {
+		unseen := oldestUnseen(entries, data, len(entries))
+		selected, err = buildQueue(unseen, limit, in, out, markSeen)
+		if err != nil {
+			return err
+		}
+	} else {
+		selected = oldestUnseen(entries, data, limit)
+	}
 	failed := 0
 	for i, article := range selected {
 		if open && i > 0 {
@@ -290,10 +306,9 @@ func run(limit int, open, hyperlinks bool, out, stderr io.Writer) (err error) {
 			_, _ = fmt.Fprintf(stderr, "rssopen: opening %s: %v\n", link, err)
 			continue
 		}
-		if err := appendLine(file, data, link); err != nil {
+		if err := markSeen(link); err != nil {
 			return err
 		}
-		data = nil
 	}
 	if failed > 0 && failed == len(selected) {
 		return errors.New("failed to open any links")
@@ -468,6 +483,8 @@ type entry struct {
 	title     string
 	link      string
 	date      time.Time
+	video     bool
+	seconds   int
 }
 
 func cleanTitle(title string) string {
@@ -502,6 +519,14 @@ type item struct {
 		Href string `xml:"href,attr"`
 		Rel  string `xml:"rel,attr"`
 	} `xml:"link"`
+	Media mediaContent `xml:"http://search.yahoo.com/mrss/ content"`
+	Group struct {
+		Media mediaContent `xml:"http://search.yahoo.com/mrss/ content"`
+	} `xml:"http://search.yahoo.com/mrss/ group"`
+	Duration  string `xml:"duration"`
+	Enclosure struct {
+		Type string `xml:"type,attr"`
+	} `xml:"enclosure"`
 	PubDate   string `xml:"pubDate"`
 	Published string `xml:"published"`
 	Updated   string `xml:"updated"`
@@ -611,14 +636,18 @@ func fetch(source string) ([]entry, error) {
 	}
 	var entries []entry
 	for _, it := range items {
-		if link := it.link(base); link != "" {
-			entries = append(entries, entry{feedTitle: feedTitle, title: it.Title, link: link, date: it.timestamp()})
+		if link := it.link(base); link != nil {
+			video, seconds := it.mediaInfo(link.Hostname())
+			entries = append(entries, entry{
+				feedTitle: feedTitle, title: it.Title, link: link.String(), date: it.timestamp(),
+				video: video, seconds: seconds,
+			})
 		}
 	}
 	return entries, nil
 }
 
-func (it item) link(base *url.URL) string {
+func (it item) link(base *url.URL) *url.URL {
 	for _, link := range it.Links {
 		if link.Rel != "" && link.Rel != "alternate" {
 			continue
@@ -632,8 +661,8 @@ func (it item) link(base *url.URL) string {
 		}
 		u := resolveLink(base, it.Base, link.Base, raw)
 		if u != nil && u.Host != "" && (u.Scheme == "http" || u.Scheme == "https") {
-			return u.String()
+			return u
 		}
 	}
-	return ""
+	return nil
 }

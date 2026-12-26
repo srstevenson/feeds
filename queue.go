@@ -1,0 +1,132 @@
+package main
+
+import (
+	"bufio"
+	"cmp"
+	"fmt"
+	"io"
+	"strconv"
+	"strings"
+)
+
+type mediaContent struct {
+	Medium   string `xml:"medium,attr"`
+	Type     string `xml:"type,attr"`
+	Duration string `xml:"duration,attr"`
+}
+
+func (it item) mediaInfo(host string) (bool, int) {
+	video := strings.HasPrefix(it.Enclosure.Type, "video/")
+	switch host {
+	case "youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be":
+		video = true
+	}
+	for _, media := range []mediaContent{it.Media, it.Group.Media} {
+		if media.Medium == "video" || strings.HasPrefix(media.Type, "video/") {
+			video = true
+		}
+	}
+	return video, parseDuration(cmp.Or(it.Media.Duration, it.Group.Media.Duration, it.Duration))
+}
+
+// Feeds supply durations in seconds, MM:SS or HH:MM:SS.
+func parseDuration(value string) int {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return 0
+	}
+	parts := strings.SplitN(value, ":", 4)
+	if len(parts) > 3 {
+		return 0
+	}
+	seconds := 0
+	for i, part := range parts {
+		n, err := strconv.ParseUint(part, 10, 32)
+		if err != nil || (i > 0 && n >= 60) {
+			return 0
+		}
+		seconds = seconds*60 + int(n)
+	}
+	return seconds
+}
+
+func clock(seconds int) string {
+	if seconds >= 3600 {
+		return fmt.Sprintf("%d:%02d:%02d", seconds/3600, seconds/60%60, seconds%60)
+	}
+	return fmt.Sprintf("%d:%02d", seconds/60, seconds%60)
+}
+
+func (e entry) queueDisplay() string {
+	title := cleanTitle(e.title)
+	if e.seconds > 0 {
+		title = strings.TrimSpace(title + " (" + clock(e.seconds) + ")")
+	}
+	if title != "" {
+		title += "\n"
+	}
+	return title + e.link
+}
+
+func buildQueue(entries []entry, limit int, in io.Reader, out io.Writer, markSeen func(string) error) ([]entry, error) {
+	input := bufio.NewScanner(in)
+	var queue []entry
+	var videos, seconds int
+	for i := 0; ; {
+		var prompt strings.Builder
+		reviewing := i < len(entries) && len(queue) < limit
+		if reviewing {
+			e := entries[i]
+			fmt.Fprintf(&prompt, "\n[%d/%d] %s\n%s\n", i+1, len(entries), cleanTitle(e.feedTitle), e.queueDisplay())
+		} else if len(queue) == 0 {
+			return nil, nil
+		}
+		if len(queue) > 0 {
+			fmt.Fprintf(&prompt, "\nQueued: %d | Videos: %d", len(queue), videos)
+			if seconds > 0 {
+				fmt.Fprintf(&prompt, " | Known duration: %s", clock(seconds))
+			}
+			prompt.WriteString("\n")
+		}
+		if reviewing {
+			prompt.WriteString("[a]dd  [s]kip  [d]ismiss  ")
+		}
+		if len(queue) > 0 {
+			prompt.WriteString("[o]pen queue  ")
+		}
+		prompt.WriteString("[q]uit > ")
+		if _, err := io.WriteString(out, prompt.String()); err != nil {
+			return nil, err
+		}
+		if !input.Scan() {
+			return nil, input.Err()
+		}
+		action := strings.ToLower(strings.TrimSpace(input.Text()))
+		if action == "q" {
+			return nil, nil
+		}
+		if action == "o" && len(queue) > 0 {
+			return queue, nil
+		}
+		if !reviewing {
+			continue
+		}
+		e := entries[i]
+		switch action {
+		case "a":
+			queue = append(queue, e)
+			if e.video {
+				videos++
+			}
+			seconds += e.seconds
+		case "d":
+			if err := markSeen(e.link); err != nil {
+				return nil, err
+			}
+		case "s":
+		default:
+			continue
+		}
+		i++
+	}
+}
