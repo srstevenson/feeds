@@ -263,14 +263,10 @@ func run(in io.Reader, out, stderr io.Writer) (err error) {
 	if err != nil || len(selected) == 0 {
 		return err
 	}
-	hyperlinks := useHyperlinks(out)
 	failed := 0
 	for i, article := range selected {
 		if i > 0 {
 			time.Sleep(time.Second)
-		}
-		if _, err := fmt.Fprintln(out, article.display(hyperlinks)); err != nil {
-			return err
 		}
 		link := article.link
 		if err := exec.Command(opener, link).Run(); err != nil {
@@ -462,22 +458,6 @@ func cleanTitle(title string) string {
 		return unicode.IsControl(r) || unicode.IsSpace(r)
 	})
 	return strings.Join(words, " ")
-}
-
-func (e entry) display(hyperlinks bool) string {
-	if !hyperlinks {
-		return e.link
-	}
-	title := cleanTitle(e.title)
-	if title == "" {
-		return e.link
-	}
-	prefix := cleanTitle(e.feedTitle)
-	if prefix != "" {
-		prefix += ": "
-	}
-	// Keep the feed title outside the OSC 8 hyperlink.
-	return prefix + e.hyperlink(title)
 }
 
 func (e entry) hyperlink(title string) string {

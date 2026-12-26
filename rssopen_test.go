@@ -344,10 +344,10 @@ func TestFeedLinks(t *testing.T) {
 	checkLinks(t, entries, "https://example.org/post", "http://example.org/other")
 }
 
-func TestArticleDisplay(t *testing.T) {
+func TestArticlePrompt(t *testing.T) {
 	const link = "https://example.org/post"
 	const hyperlink = "\x1b]8;;" + link + "\x1b\\News & updates\x1b]8;;\x1b\\"
-	const want = "The Blog: " + hyperlink
+	const want = " The Blog\n\x1b[1m" + hyperlink + "\x1b[22m\n"
 	for _, body := range []string{
 		`<rss><channel><title>The Blog</title><item><title><![CDATA[News & updates]]></title><link>` + link + `</link></item></channel></rss>`,
 		`<feed><title> The&#x9c;Blog </title><entry><title> News&#10;&amp;&#x9c;updates </title><link href="` + link + `"/></entry></feed>`,
@@ -357,18 +357,11 @@ func TestArticleDisplay(t *testing.T) {
 		if err != nil || len(entries) != 1 {
 			t.Fatalf("fetch: %v, %v", entries, err)
 		}
-		if got := entries[0].display(true); got != want {
-			t.Errorf("hyperlink: got %q, want %q", got, want)
+		var prompt strings.Builder
+		entries[0].writePrompt(&prompt, terminalStyle)
+		if got := prompt.String(); got != want {
+			t.Errorf("prompt: got %q, want %q", got, want)
 		}
-		if got := entries[0].display(false); got != link {
-			t.Errorf("plain: got %q, want %q", got, link)
-		}
-	}
-	if got := (entry{link: link, title: "News & updates"}).display(true); got != hyperlink {
-		t.Errorf("missing feed title: got %q, want %q", got, hyperlink)
-	}
-	if got := (entry{link: link, feedTitle: "The Blog", title: "\x1b\t\n"}).display(true); got != link {
-		t.Errorf("empty title: got %q, want %q", got, link)
 	}
 }
 

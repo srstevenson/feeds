@@ -23,7 +23,8 @@ func TestQueue(t *testing.T) {
 		<entry><updated>2026-02-12T12:00:00Z</updated><link href="https://example.org/next"/></entry>
 	</feed>`))
 	prompts := runWithInput(t, "?\ns\nd\na\no\n")
-	if !strings.Contains(prompts, "[3/4] News (2026-02-10)\nWatch this (14:32)\nhttps://example.org/video") ||
+	if !strings.HasSuffix(prompts, "[o]pen queue  [q]uit > ") ||
+		!strings.Contains(prompts, "[3/4] News (2026-02-10)\nWatch this (14:32)\nhttps://example.org/video") ||
 		!strings.Contains(prompts, "[4/4] News (updated 2026-02-12)\nhttps://example.org/next\n[a]dd") {
 		t.Fatalf("unexpected prompts: %s", prompts)
 	}
