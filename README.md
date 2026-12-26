@@ -53,7 +53,8 @@ and skips Shorts.
 
 Run `rssopen` to go through unseen links one at a time. The date beside the feed
 name is the publication date. If the feed supplies only an update date, rssopen
-labels it `updated`. Type a letter and press Enter at each prompt:
+labels it `updated`. Press a letter at the prompt. There's no need to press
+Enter. If you pipe choices into rssopen, put each one on a separate line.
 
 ```text
 [3/24] The Go Blog (2026-02-10)

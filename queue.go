@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"cmp"
 	"fmt"
 	"io"
@@ -81,7 +80,7 @@ func (e entry) writePrompt(prompt *strings.Builder) {
 }
 
 func buildQueue(entries []entry, in io.Reader, out io.Writer, markSeen func(string) error) ([]entry, error) {
-	input := bufio.NewScanner(in)
+	readAction := actionReader(in, out)
 	var queue []entry
 	var videos, seconds int
 	for i := 0; ; {
@@ -100,20 +99,20 @@ func buildQueue(entries []entry, in io.Reader, out io.Writer, markSeen func(stri
 			}
 			prompt.WriteString("\n")
 		}
-		if reviewing {
-			prompt.WriteString("[a]dd  [s]kip  [d]ismiss  ")
-		}
-		if len(queue) > 0 {
-			prompt.WriteString("[o]pen queue  ")
-		}
-		prompt.WriteString("[q]uit > ")
 		if _, err := io.WriteString(out, prompt.String()); err != nil {
 			return nil, err
 		}
-		if !input.Scan() {
-			return nil, input.Err()
+		choices := ""
+		if reviewing {
+			choices = "[a]dd  [s]kip  [d]ismiss  "
 		}
-		action := strings.ToLower(strings.TrimSpace(input.Text()))
+		if len(queue) > 0 {
+			choices += "[o]pen queue  "
+		}
+		action, err := readAction(choices + "[q]uit > ")
+		if err != nil {
+			return nil, err
+		}
 		if action == "q" {
 			return nil, nil
 		}
