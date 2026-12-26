@@ -60,7 +60,7 @@ Enter. If you pipe choices into rssopen, put each one on a separate line.
 [3/24] The Go Blog (2026-02-10)
 Go 1.26 is released
 
-Queued: 2 | Videos: 1 | Known duration: 14:32
+Queued: 1 article, 1 video (14:32 known)
 [a]dd  [s]kip  [d]ismiss  [o]pen queue  [q]uit >
 ```
 

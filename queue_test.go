@@ -24,7 +24,7 @@ func TestQueue(t *testing.T) {
 	</feed>`))
 	prompts := runWithInput(t, "?\ns\nd\na\no\n")
 	if !strings.Contains(prompts, "[3/4] News (2026-02-10)\nWatch this (14:32)\nhttps://example.org/video") ||
-		!strings.Contains(prompts, "Queued: 1 | Videos: 1 | Known duration: 14:32") ||
+		!strings.Contains(prompts, "Queued: 1 video (14:32 known)") ||
 		!strings.Contains(prompts, "[4/4]") {
 		t.Fatalf("unexpected prompts: %s", prompts)
 	}
@@ -61,6 +61,22 @@ func TestShortcut(t *testing.T) {
 	}
 	if got := (promptStyle{}).shortcut("add"); got != "[a]dd" {
 		t.Errorf("plain shortcut: %q", got)
+	}
+}
+
+func TestQueueSummary(t *testing.T) {
+	for _, tt := range []struct {
+		total, videos, seconds int
+		want                   string
+	}{
+		{1, 0, 0, "Queued: 1 article"},
+		{37, 37, 0, "Queued: 37 videos"},
+		{2, 1, 872, "Queued: 1 article, 1 video (14:32 known)"},
+		{37, 34, 8040, "Queued: 3 articles, 34 videos (2:14:00 known)"},
+	} {
+		if got := queueSummary(tt.total, tt.videos, tt.seconds); got != tt.want {
+			t.Errorf("got %q, want %q", got, tt.want)
+		}
 	}
 }
 

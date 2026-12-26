@@ -96,6 +96,26 @@ func (e entry) writePrompt(prompt *strings.Builder, style promptStyle) {
 	}
 }
 
+func queueSummary(total, videos, seconds int) string {
+	var counts []string
+	add := func(n int, label string) {
+		if n == 0 {
+			return
+		}
+		if n != 1 {
+			label += "s"
+		}
+		counts = append(counts, fmt.Sprintf("%d %s", n, label))
+	}
+	add(total-videos, "article")
+	add(videos, "video")
+	summary := "Queued: " + strings.Join(counts, ", ")
+	if seconds > 0 {
+		summary += " (" + clock(seconds) + " known)"
+	}
+	return summary
+}
+
 func buildQueue(entries []entry, in io.Reader, out io.Writer, markSeen func(string) error) ([]entry, error) {
 	readAction := actionReader(in, out)
 	var style promptStyle
@@ -117,11 +137,7 @@ func buildQueue(entries []entry, in io.Reader, out io.Writer, markSeen func(stri
 			return nil, nil
 		}
 		if len(queue) > 0 {
-			fmt.Fprintf(&prompt, "\n%sQueued: %d | Videos: %d", style.dim, len(queue), videos)
-			if seconds > 0 {
-				fmt.Fprintf(&prompt, " | Known duration: %s", clock(seconds))
-			}
-			prompt.WriteString(style.reset + "\n")
+			fmt.Fprintf(&prompt, "\n%s%s%s\n", style.dim, queueSummary(len(queue), videos, seconds), style.reset)
 		}
 		if _, err := io.WriteString(out, prompt.String()); err != nil {
 			return nil, err
