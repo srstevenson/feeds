@@ -57,8 +57,13 @@ echo https://example.org/feed >> "$1"
 
 func runCLI(t *testing.T, args ...string) string {
 	t.Helper()
+	return runWithInput(t, "", args...)
+}
+
+func runWithInput(t *testing.T, input string, args ...string) string {
+	t.Helper()
 	var out, stderr strings.Builder
-	if code := cli(args, strings.NewReader(""), &out, &stderr); code != 0 {
+	if code := cli(args, strings.NewReader(input), &out, &stderr); code != 0 {
 		t.Fatalf("rssopen %v: exit %d: %s", args, code, stderr.String())
 	}
 	return out.String()
@@ -67,12 +72,12 @@ func runCLI(t *testing.T, args ...string) string {
 func TestUsageErrors(t *testing.T) {
 	for _, args := range [][]string{
 		{"--open=false"},
-		{"preview", "--limit", "0"},
+		{"preview"}, {"queue"}, {"open"},
+		{"--limit", "1"}, {"--plain"},
 		{"add"},
 		{"history", "feeds"},
 		{"feeds"},
 		{"open", "feeds"},
-		{"preview", "feeds"},
 		{"edit", "feeds"},
 		{"add", "https://example.org/feed", "feeds"},
 		{"prune", "feeds"},
@@ -173,22 +178,21 @@ func TestRun(t *testing.T) {
 	}
 	t.Setenv("FAIL", retry)
 	var stderr strings.Builder
-	if code := cli([]string{"open"}, nil, io.Discard, &stderr); code != 0 || !strings.Contains(stderr.String(), retry) {
+	if code := cli(nil, strings.NewReader("a\na\no\n"), io.Discard, &stderr); code != 0 || !strings.Contains(stderr.String(), retry) {
 		t.Fatalf("open: exit %d, stderr: %s", code, stderr.String())
 	}
 	check("attempts", retry+"\n"+post+"\n")
 	check("state/rssopen/seen", post+"\n")
 
 	t.Setenv("FAIL", "")
-	got := runCLI(t, "preview", "--limit", "1")
-	if got != retry+"\n" {
-		t.Errorf("print-only output: got %q, want %q", got, retry+"\n")
+	if got := runCLI(t); !strings.Contains(got, retry) || strings.Contains(got, post) {
+		t.Errorf("remaining links: %q", got)
 	}
 	check("attempts", retry+"\n"+post+"\n")
 	check("state/rssopen/seen", post+"\n")
 
 	writeFile(t, filepath.Join(dir, "state", "rssopen", "seen"), post, 0600)
-	runCLI(t, "open", "--plain")
+	runWithInput(t, "a\no\n")
 	const attempts = retry + "\n" + post + "\n" + retry + "\n"
 	check("attempts", attempts)
 	check("state/rssopen/seen", post+"\n"+retry+"\n")
@@ -201,7 +205,7 @@ func TestRun(t *testing.T) {
 
 	t.Setenv("FAIL", retry)
 	writeFile(t, filepath.Join(dir, "state", "rssopen", "seen"), post+"\n", 0600)
-	if code := cli([]string{"open"}, nil, io.Discard, io.Discard); code != 1 {
+	if code := cli(nil, strings.NewReader("a\no\n"), io.Discard, io.Discard); code != 1 {
 		t.Errorf("all browser attempts failed: exit %d, want 1", code)
 	}
 	check("state/rssopen/seen", post+"\n")
@@ -217,13 +221,12 @@ func TestHistoryLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer closeQuietly(lock)
-	for _, command := range []string{"queue", "open", "prune"} {
+	for _, args := range [][]string{nil, {"prune"}} {
 		var stderr strings.Builder
-		if cli([]string{command}, nil, io.Discard, &stderr) != 1 || !strings.Contains(stderr.String(), "history is in use") {
-			t.Errorf("%s did not report a busy history: %s", command, stderr.String())
+		if cli(args, nil, io.Discard, &stderr) != 1 || !strings.Contains(stderr.String(), "history is in use") {
+			t.Errorf("%v did not report a busy history: %s", args, stderr.String())
 		}
 	}
-	runCLI(t, "preview")
 	runCLI(t, "history")
 }
 
@@ -272,13 +275,13 @@ func TestOldestUnseen(t *testing.T) {
 	at := func(day int) time.Time { return time.Date(2026, time.January, day, 0, 0, 0, 0, time.UTC) }
 	// The second duplicate is older. Equal dates retain feed order.
 	entries := []entry{
-		{link: "overflow", date: at(7)}, {link: "duplicate", date: at(5), title: "Newer"},
+		{link: "seven", date: at(7)}, {link: "duplicate", date: at(5), title: "Newer"},
 		{link: "first", date: at(4)}, {link: "six", date: at(6)},
 		{link: "seen", date: at(1)}, {link: "two", date: at(2)},
 		{link: "second", date: at(4)}, {link: "duplicate", date: at(3), title: "Older"},
 	}
-	got := oldestUnseen(entries, []byte("seen\n"), 5)
-	checkLinks(t, got, "two", "duplicate", "first", "second", "six")
+	got := oldestUnseen(entries, []byte("seen\n"))
+	checkLinks(t, got, "two", "duplicate", "first", "second", "six", "seven")
 	if got[1].title != "Older" {
 		t.Errorf("duplicate title: %q", got[1].title)
 	}
@@ -296,7 +299,7 @@ func TestFeedDates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkLinks(t, oldestUnseen(entries, nil, defaultLimit),
+	checkLinks(t, oldestUnseen(entries, nil),
 		"https://example.org/first", "https://example.org/middle", "https://example.org/last")
 }
 
@@ -308,19 +311,17 @@ func TestBrokenFeed(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", dir)
 	path := filepath.Join(dir, "rssopen", "feeds")
 	writeFile(t, path, broken, 0600)
-	for _, command := range []string{"open", "preview"} {
-		if code := cli([]string{command}, nil, io.Discard, io.Discard); code != 1 {
-			t.Errorf("%s with all feeds broken: exit %d, want 1", command, code)
-		}
+	if code := cli(nil, nil, io.Discard, io.Discard); code != 1 {
+		t.Errorf("all feeds broken: exit %d, want 1", code)
 	}
 	writeFile(t, path, broken+"\n"+serveFeed(t, `<feed/>`), 0600)
-	runCLI(t, "preview")
+	runCLI(t)
 	writeFile(t, path, broken+"\n"+valid, 0600)
 	var out, stderr strings.Builder
-	if code := cli([]string{"preview"}, nil, &out, &stderr); code != 0 || !strings.Contains(stderr.String(), broken) {
-		t.Fatalf("preview: exit %d, stderr: %s", code, stderr.String())
+	if code := cli(nil, strings.NewReader("q\n"), &out, &stderr); code != 0 || !strings.Contains(stderr.String(), broken) {
+		t.Fatalf("rssopen: exit %d, stderr: %s", code, stderr.String())
 	}
-	if got := out.String(); got != "https://example.org/post\n" {
+	if got := out.String(); !strings.Contains(got, "[1/1]") || !strings.Contains(got, "https://example.org/post\n") {
 		t.Errorf("expected only the post from the valid feed, got %q", got)
 	}
 }

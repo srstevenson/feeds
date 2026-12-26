@@ -23,46 +23,30 @@ import (
 	"unicode"
 )
 
-const defaultLimit = 10
-
 func main() {
 	os.Exit(cli(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }
 
 func cli(args []string, in io.Reader, out, stderr io.Writer) int {
-	command := "queue"
+	command := ""
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		command, args = args[0], args[1:]
 	}
 	flags := flag.NewFlagSet("rssopen", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	flags.Usage = func() {
-		_, _ = fmt.Fprintf(stderr, `Usage: rssopen [queue] [--limit n] [--plain]
-       rssopen open [--limit n] [--plain]
-       rssopen preview [--limit n] [--plain]
+		_, _ = fmt.Fprint(stderr, `Usage: rssopen
        rssopen add URL
        rssopen edit
        rssopen history
        rssopen prune
 Feeds file: $XDG_CONFIG_HOME/rssopen/feeds or ~/.config/rssopen/feeds
-  --limit n  maximum links to queue, open or preview (default %d)
-  --plain    print URLs instead of clickable titles
-`, defaultLimit)
-	}
-	limit := defaultLimit
-	var plain bool
-	if command == "queue" || command == "open" || command == "preview" {
-		flags.BoolVar(&plain, "plain", false, "")
-		flags.IntVar(&limit, "limit", defaultLimit, "")
+`)
 	}
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
 		}
-		return 2
-	}
-	if limit < 1 {
-		_, _ = fmt.Fprintln(stderr, "rssopen: --limit must be at least 1")
 		return 2
 	}
 	wantArgs := 0
@@ -73,7 +57,7 @@ Feeds file: $XDG_CONFIG_HOME/rssopen/feeds or ~/.config/rssopen/feeds
 		flags.Usage()
 		return 2
 	}
-	if command == "queue" || command == "open" || command == "prune" {
+	if command == "" || command == "prune" {
 		lock, err := lockHistory()
 		if err != nil {
 			_, _ = fmt.Fprintln(stderr, "rssopen:", err)
@@ -95,8 +79,8 @@ Feeds file: $XDG_CONFIG_HOME/rssopen/feeds or ~/.config/rssopen/feeds
 		}
 	case "edit":
 		err = editFeeds()
-	case "queue", "open", "preview":
-		err = run(command, limit, !plain && useHyperlinks(out), in, out, stderr)
+	case "":
+		err = run(in, out, stderr)
 	default:
 		flags.Usage()
 		return 2
@@ -245,7 +229,7 @@ func useHyperlinks(out io.Writer) bool {
 	return err == nil && info.Mode()&os.ModeCharDevice != 0
 }
 
-func run(command string, limit int, hyperlinks bool, in io.Reader, out, stderr io.Writer) (err error) {
+func run(in io.Reader, out, stderr io.Writer) (err error) {
 	feeds, err := readFeeds()
 	if err != nil {
 		return err
@@ -254,15 +238,11 @@ func run(command string, limit int, hyperlinks bool, in io.Reader, out, stderr i
 	if err != nil {
 		return err
 	}
-	var file *os.File
-	open := command != "preview"
-	if open {
-		file, err = os.OpenFile(seenPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
-		if err != nil {
-			return err
-		}
-		defer func() { err = errors.Join(err, file.Close()) }()
+	file, err := os.OpenFile(seenPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
+	if err != nil {
+		return err
 	}
+	defer func() { err = errors.Join(err, file.Close()) }()
 	entries, loaded, err := fetchFeeds(feeds)
 	if err != nil {
 		if loaded == 0 {
@@ -279,26 +259,18 @@ func run(command string, limit int, hyperlinks bool, in io.Reader, out, stderr i
 		data = nil
 		return err
 	}
-	var selected []entry
-	if command == "queue" {
-		unseen := oldestUnseen(entries, data, len(entries))
-		selected, err = buildQueue(unseen, limit, in, out, markSeen)
-		if err != nil {
-			return err
-		}
-	} else {
-		selected = oldestUnseen(entries, data, limit)
+	selected, err := buildQueue(oldestUnseen(entries, data), in, out, markSeen)
+	if err != nil || len(selected) == 0 {
+		return err
 	}
+	hyperlinks := useHyperlinks(out)
 	failed := 0
 	for i, article := range selected {
-		if open && i > 0 {
+		if i > 0 {
 			time.Sleep(time.Second)
 		}
 		if _, err := fmt.Fprintln(out, article.display(hyperlinks)); err != nil {
 			return err
-		}
-		if !open {
-			continue
 		}
 		link := article.link
 		if err := exec.Command(opener, link).Run(); err != nil {
@@ -310,7 +282,7 @@ func run(command string, limit int, hyperlinks bool, in io.Reader, out, stderr i
 			return err
 		}
 	}
-	if failed > 0 && failed == len(selected) {
+	if failed == len(selected) {
 		return errors.New("failed to open any links")
 	}
 	return nil
@@ -336,7 +308,7 @@ func fetchFeeds(feeds string) ([]entry, int, error) {
 	return entries, loaded, errors.Join(errs...)
 }
 
-func oldestUnseen(entries []entry, history []byte, limit int) []entry {
+func oldestUnseen(entries []entry, history []byte) []entry {
 	seen := make(map[string]bool)
 	for line := range strings.SplitSeq(string(history), "\n") {
 		seen[line] = true
@@ -352,9 +324,6 @@ func oldestUnseen(entries []entry, history []byte, limit int) []entry {
 		}
 		seen[item.link] = true
 		selected = append(selected, item)
-		if len(selected) == limit {
-			break
-		}
 	}
 	return selected
 }

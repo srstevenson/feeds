@@ -68,13 +68,13 @@ func (e entry) queueDisplay() string {
 	return title + e.link
 }
 
-func buildQueue(entries []entry, limit int, in io.Reader, out io.Writer, markSeen func(string) error) ([]entry, error) {
+func buildQueue(entries []entry, in io.Reader, out io.Writer, markSeen func(string) error) ([]entry, error) {
 	input := bufio.NewScanner(in)
 	var queue []entry
 	var videos, seconds int
 	for i := 0; ; {
 		var prompt strings.Builder
-		reviewing := i < len(entries) && len(queue) < limit
+		reviewing := i < len(entries)
 		if reviewing {
 			e := entries[i]
 			fmt.Fprintf(&prompt, "\n[%d/%d] %s\n%s\n", i+1, len(entries), cleanTitle(e.feedTitle), e.queueDisplay())

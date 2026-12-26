@@ -20,14 +20,10 @@ func TestQueue(t *testing.T) {
 			<media:group><media:content medium="video" duration="872"/></media:group></entry>
 		<entry><link href="https://example.org/next"/></entry>
 	</feed>`))
-	var out, stderr strings.Builder
-	if code := cli([]string{"--limit", "1"}, strings.NewReader("?\ns\nd\na\no\n"), &out, &stderr); code != 0 {
-		t.Fatalf("exit %d: %s", code, stderr.String())
-	}
-	prompts := out.String()
+	prompts := runWithInput(t, "?\ns\nd\na\no\n")
 	if !strings.Contains(prompts, "[3/4] News\nWatch this (14:32)\nhttps://example.org/video") ||
 		!strings.Contains(prompts, "Queued: 1 | Videos: 1 | Known duration: 14:32") ||
-		strings.Contains(prompts, "[4/4]") {
+		!strings.Contains(prompts, "[4/4]") {
 		t.Fatalf("unexpected prompts: %s", prompts)
 	}
 	if data, err := os.ReadFile(os.Getenv("LOG")); err != nil || string(data) != "https://example.org/video\n" {
@@ -36,8 +32,10 @@ func TestQueue(t *testing.T) {
 	if got := runCLI(t, "history"); got != "https://example.org/dismiss\nhttps://example.org/video\n" {
 		t.Fatalf("history: %q", got)
 	}
-	if got := runCLI(t, "preview"); got != "https://example.org/later\nhttps://example.org/next\n" {
-		t.Fatalf("remaining: %q", got)
+	remaining := runWithInput(t, "s\ns\n")
+	if !strings.Contains(remaining, "[1/2] News\nhttps://example.org/later") ||
+		!strings.Contains(remaining, "[2/2] News\nhttps://example.org/next") {
+		t.Fatalf("remaining: %s", remaining)
 	}
 }
 
@@ -50,7 +48,7 @@ func TestQueueDecisions(t *testing.T) {
 		"a\n":          "",
 		"s\ns\ns\n":    "",
 	} {
-		queue, err := buildQueue(entries, defaultLimit, strings.NewReader(input), io.Discard, nil)
+		queue, err := buildQueue(entries, strings.NewReader(input), io.Discard, nil)
 		var links []string
 		for _, e := range queue {
 			links = append(links, e.link)
@@ -58,6 +56,15 @@ func TestQueueDecisions(t *testing.T) {
 		if err != nil || strings.Join(links, " ") != want {
 			t.Errorf("%q: got %v, %v; want %q", input, links, err, want)
 		}
+	}
+}
+
+func TestQueueBeyondTenLinks(t *testing.T) {
+	entries := make([]entry, 12)
+	input := strings.NewReader(strings.Repeat("a\n", len(entries)) + "o\n")
+	queue, err := buildQueue(entries, input, io.Discard, nil)
+	if err != nil || len(queue) != len(entries) {
+		t.Fatalf("queued %d of %d links: %v", len(queue), len(entries), err)
 	}
 }
 
