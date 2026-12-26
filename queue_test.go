@@ -24,7 +24,7 @@ func TestQueue(t *testing.T) {
 	</feed>`))
 	prompts := runWithInput(t, "?\ns\nd\na\no\n")
 	if !strings.Contains(prompts, "[3/4] News (2026-02-10)\nWatch this (14:32)\nhttps://example.org/video") ||
-		!strings.Contains(prompts, "[4/4] News (updated 2026-02-12) | Queued: 1 video (14:32 known)\nhttps://example.org/next\n[a]dd") {
+		!strings.Contains(prompts, "[4/4] News (updated 2026-02-12)\nhttps://example.org/next\n[a]dd") {
 		t.Fatalf("unexpected prompts: %s", prompts)
 	}
 	if data, err := os.ReadFile(os.Getenv("LOG")); err != nil || string(data) != "https://example.org/video\n" {
@@ -43,12 +43,12 @@ func TestQueue(t *testing.T) {
 func TestQueueHyperlink(t *testing.T) {
 	var prompt strings.Builder
 	e := entry{title: "News | Blog", link: "https://example.org", seconds: 65}
-	e.writePrompt(&prompt, terminalStyle, "")
+	e.writePrompt(&prompt, terminalStyle)
 	if got, want := prompt.String(), "\n\x1b[1m\x1b]8;;https://example.org\x1b\\News | Blog\x1b]8;;\x1b\\\x1b[22m (1:05)\n"; got != want {
 		t.Errorf("linked title: got %q, want %q", got, want)
 	}
 	prompt.Reset()
-	entry{link: e.link}.writePrompt(&prompt, terminalStyle, "")
+	entry{link: e.link}.writePrompt(&prompt, terminalStyle)
 	if got := prompt.String(); got != "\n"+e.link+"\n" {
 		t.Errorf("untitled entry: %q", got)
 	}

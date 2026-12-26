@@ -68,7 +68,7 @@ func (s promptStyle) shortcut(action string) string {
 	return "[" + s.bold + action[:1] + s.reset + "]" + action[1:]
 }
 
-func (e entry) writePrompt(prompt *strings.Builder, style promptStyle, summary string) {
+func (e entry) writePrompt(prompt *strings.Builder, style promptStyle) {
 	if feed := cleanTitle(e.feedTitle); feed != "" {
 		fmt.Fprintf(prompt, " %s", feed)
 	}
@@ -78,9 +78,6 @@ func (e entry) writePrompt(prompt *strings.Builder, style promptStyle, summary s
 			date = "updated " + date
 		}
 		fmt.Fprintf(prompt, " %s(%s)%s", style.dim, date, style.reset)
-	}
-	if summary != "" {
-		fmt.Fprintf(prompt, "%s | %s%s", style.dim, summary, style.reset)
 	}
 	prompt.WriteByte('\n')
 	title := cleanTitle(e.title)
@@ -130,15 +127,14 @@ func buildQueue(entries []entry, in io.Reader, out io.Writer, markSeen func(stri
 	quit := style.shortcut("quit") + " > "
 	var queue []entry
 	var videos, seconds int
-	var summary string
 	for i := 0; ; {
 		var prompt strings.Builder
 		reviewing := i < len(entries)
 		if reviewing {
 			fmt.Fprintf(&prompt, "\n%s[%d/%d]%s", style.dim, i+1, len(entries), style.reset)
-			entries[i].writePrompt(&prompt, style, summary)
+			entries[i].writePrompt(&prompt, style)
 		} else if len(queue) > 0 {
-			fmt.Fprintf(&prompt, "\n%s%s%s\n", style.dim, summary, style.reset)
+			fmt.Fprintf(&prompt, "\n%s%s%s\n", style.dim, queueSummary(len(queue), videos, seconds), style.reset)
 		} else {
 			return nil, nil
 		}
@@ -173,7 +169,6 @@ func buildQueue(entries []entry, in io.Reader, out io.Writer, markSeen func(stri
 				videos++
 			}
 			seconds += e.seconds
-			summary = queueSummary(len(queue), videos, seconds)
 		case "d":
 			if err := markSeen(e.link); err != nil {
 				return nil, err

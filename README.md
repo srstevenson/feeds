@@ -57,7 +57,7 @@ labels it `updated`. Press a letter at the prompt. There's no need to press
 Enter. If you pipe choices into rssopen, put each one on a separate line.
 
 ```text
-[3/24] The Go Blog (2026-02-10) | Queued: 1 article, 1 video (14:32 known)
+[3/24] The Go Blog (2026-02-10)
 Go 1.26 is released
 [a]dd  [s]kip  [d]ismiss  [o]pen queue  [q]uit >
 ```
