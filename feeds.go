@@ -32,15 +32,15 @@ func cli(args []string, in io.Reader, out, stderr io.Writer) int {
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		command, args = args[0], args[1:]
 	}
-	flags := flag.NewFlagSet("rssopen", flag.ContinueOnError)
+	flags := flag.NewFlagSet("feeds", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	flags.Usage = func() {
-		_, _ = fmt.Fprint(stderr, `Usage: rssopen
-       rssopen add URL
-       rssopen edit
-       rssopen history
-       rssopen prune
-Feeds file: $XDG_CONFIG_HOME/rssopen/feeds or ~/.config/rssopen/feeds
+		_, _ = fmt.Fprint(stderr, `Usage: feeds
+       feeds add URL
+       feeds edit
+       feeds history
+       feeds prune
+Feeds file: $XDG_CONFIG_HOME/feeds/feeds or ~/.config/feeds/feeds
 `)
 	}
 	if err := flags.Parse(args); err != nil {
@@ -60,7 +60,7 @@ Feeds file: $XDG_CONFIG_HOME/rssopen/feeds or ~/.config/rssopen/feeds
 	if command == "" || command == "prune" {
 		lock, err := lockHistory()
 		if err != nil {
-			_, _ = fmt.Fprintln(stderr, "rssopen:", err)
+			_, _ = fmt.Fprintln(stderr, "feeds:", err)
 			return 1
 		}
 		defer closeQuietly(lock)
@@ -86,7 +86,7 @@ Feeds file: $XDG_CONFIG_HOME/rssopen/feeds or ~/.config/rssopen/feeds
 		return 2
 	}
 	if err != nil {
-		_, _ = fmt.Fprintln(stderr, "rssopen:", err)
+		_, _ = fmt.Fprintln(stderr, "feeds:", err)
 		return 1
 	}
 	return 0
@@ -105,7 +105,7 @@ func xdgPath(key, fallback, name string) (string, error) {
 		}
 		dir = filepath.Join(home, fallback)
 	}
-	return filepath.Join(dir, "rssopen", name), nil
+	return filepath.Join(dir, "feeds", name), nil
 }
 
 func openFeeds() (*os.File, error) {
@@ -248,7 +248,7 @@ func run(in io.Reader, out, stderr io.Writer) (err error) {
 		if loaded == 0 {
 			return err
 		}
-		_, _ = fmt.Fprintln(stderr, "rssopen:", err)
+		_, _ = fmt.Fprintln(stderr, "feeds:", err)
 	}
 	opener := "xdg-open"
 	if runtime.GOOS == "darwin" {
@@ -271,7 +271,7 @@ func run(in io.Reader, out, stderr io.Writer) (err error) {
 		link := article.link
 		if err := exec.Command(opener, link).Run(); err != nil {
 			failed++
-			_, _ = fmt.Fprintf(stderr, "rssopen: opening %s: %v\n", link, err)
+			_, _ = fmt.Fprintf(stderr, "feeds: opening %s: %v\n", link, err)
 			continue
 		}
 		if err := markSeen(link); err != nil {

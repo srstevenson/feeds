@@ -1,4 +1,4 @@
-module rssopen
+module feeds
 
 go 1.24.0
 

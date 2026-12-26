@@ -49,7 +49,7 @@ echo https://example.org/feed >> "$1"
 		t.Fatal(err)
 	}
 	const feed = "https://example.org/feed\n"
-	data, err := os.ReadFile(filepath.Join(dir, "rssopen", "feeds"))
+	data, err := os.ReadFile(filepath.Join(dir, "feeds", "feeds"))
 	if err != nil || string(data) != strings.Repeat(feed, 3) {
 		t.Fatalf("feeds: %q, %v", data, err)
 	}
@@ -64,7 +64,7 @@ func runWithInput(t *testing.T, input string, args ...string) string {
 	t.Helper()
 	var out, stderr strings.Builder
 	if code := cli(args, strings.NewReader(input), &out, &stderr); code != 0 {
-		t.Fatalf("rssopen %v: exit %d: %s", args, code, stderr.String())
+		t.Fatalf("feeds %v: exit %d: %s", args, code, stderr.String())
 	}
 	return out.String()
 }
@@ -97,7 +97,7 @@ func TestAdd(t *testing.T) {
 	const disabled = "https://example.org/disabled"
 	runCLI(t, "add", source)
 	runCLI(t, "add", source)
-	path := filepath.Join(dir, "rssopen", "feeds")
+	path := filepath.Join(dir, "feeds", "feeds")
 	if data, err := os.ReadFile(path); err != nil || string(data) != source+"\n" {
 		t.Fatalf("default feeds: %q, %v", data, err)
 	}
@@ -159,7 +159,7 @@ func TestRun(t *testing.T) {
 	stubBrowser(t, dir)
 	const retry = "https://example.org/retry"
 	const post = "https://example.org/post"
-	writeFile(t, filepath.Join(dir, "rssopen", "feeds"), serveFeed(t, `<feed>
+	writeFile(t, filepath.Join(dir, "feeds", "feeds"), serveFeed(t, `<feed>
 		<entry><title>Retry</title><link href="`+retry+`"/></entry>
 		<entry><link href="`+post+`"/></entry>
 	</feed>`), 0600)
@@ -182,20 +182,20 @@ func TestRun(t *testing.T) {
 		t.Fatalf("open: exit %d, stderr: %s", code, stderr.String())
 	}
 	check("attempts", retry+"\n"+post+"\n")
-	check("state/rssopen/seen", post+"\n")
+	check("state/feeds/seen", post+"\n")
 
 	t.Setenv("FAIL", "")
 	if got := runCLI(t); !strings.Contains(got, retry) || strings.Contains(got, post) {
 		t.Errorf("remaining links: %q", got)
 	}
 	check("attempts", retry+"\n"+post+"\n")
-	check("state/rssopen/seen", post+"\n")
+	check("state/feeds/seen", post+"\n")
 
-	writeFile(t, filepath.Join(dir, "state", "rssopen", "seen"), post, 0600)
+	writeFile(t, filepath.Join(dir, "state", "feeds", "seen"), post, 0600)
 	runWithInput(t, "a\no\n")
 	const attempts = retry + "\n" + post + "\n" + retry + "\n"
 	check("attempts", attempts)
-	check("state/rssopen/seen", post+"\n"+retry+"\n")
+	check("state/feeds/seen", post+"\n"+retry+"\n")
 
 	if got := runCLI(t, "history"); got != post+"\n"+retry+"\n" {
 		t.Fatalf("history: %q", got)
@@ -204,18 +204,18 @@ func TestRun(t *testing.T) {
 	check("attempts", attempts)
 
 	t.Setenv("FAIL", retry)
-	writeFile(t, filepath.Join(dir, "state", "rssopen", "seen"), post+"\n", 0600)
+	writeFile(t, filepath.Join(dir, "state", "feeds", "seen"), post+"\n", 0600)
 	if code := cli(nil, strings.NewReader("a\no\n"), io.Discard, io.Discard); code != 1 {
 		t.Errorf("all browser attempts failed: exit %d, want 1", code)
 	}
-	check("state/rssopen/seen", post+"\n")
+	check("state/feeds/seen", post+"\n")
 }
 
 func TestHistoryLock(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", dir)
 	t.Setenv("XDG_CONFIG_HOME", dir)
-	writeFile(t, filepath.Join(dir, "rssopen", "feeds"), "", 0600)
+	writeFile(t, filepath.Join(dir, "feeds", "feeds"), "", 0600)
 	lock, err := lockHistory()
 	if err != nil {
 		t.Fatal(err)
@@ -239,13 +239,13 @@ func TestPrune(t *testing.T) {
 	const history = second + "\nhttps://example.org/gone\n" + first + "\n"
 	a := serveFeed(t, `<feed><entry><link href="`+first+`"/></entry></feed>`)
 	b := serveFeed(t, `<feed><entry><link href="`+second+`"/></entry></feed>`)
-	writeFile(t, filepath.Join(dir, "rssopen", "seen"), history, 0600)
+	writeFile(t, filepath.Join(dir, "feeds", "seen"), history, 0600)
 	for _, feeds := range []string{
 		a + "\n" + serveFeed(t, `<broken>`),
 		a + "\n" + serveFeed(t, `<feed xml:base="%zz"/>`),
 		"# " + a,
 	} {
-		writeFile(t, filepath.Join(dir, "rssopen", "feeds"), feeds, 0600)
+		writeFile(t, filepath.Join(dir, "feeds", "feeds"), feeds, 0600)
 		if cli([]string{"prune"}, nil, io.Discard, io.Discard) != 1 {
 			t.Errorf("prune succeeded for %q", feeds)
 		}
@@ -253,7 +253,7 @@ func TestPrune(t *testing.T) {
 			t.Fatalf("history changed: %q", got)
 		}
 	}
-	writeFile(t, filepath.Join(dir, "rssopen", "feeds"), a+"\n"+b, 0600)
+	writeFile(t, filepath.Join(dir, "feeds", "feeds"), a+"\n"+b, 0600)
 	runCLI(t, "prune")
 	if got := runCLI(t, "history"); got != second+"\n"+first+"\n" {
 		t.Fatalf("history: %q", got)
@@ -309,7 +309,7 @@ func TestBrokenFeed(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	t.Setenv("XDG_STATE_HOME", dir)
-	path := filepath.Join(dir, "rssopen", "feeds")
+	path := filepath.Join(dir, "feeds", "feeds")
 	writeFile(t, path, broken, 0600)
 	if code := cli(nil, nil, io.Discard, io.Discard); code != 1 {
 		t.Errorf("all feeds broken: exit %d, want 1", code)
@@ -319,7 +319,7 @@ func TestBrokenFeed(t *testing.T) {
 	writeFile(t, path, broken+"\n"+valid, 0600)
 	var out, stderr strings.Builder
 	if code := cli(nil, strings.NewReader("q\n"), &out, &stderr); code != 0 || !strings.Contains(stderr.String(), broken) {
-		t.Fatalf("rssopen: exit %d, stderr: %s", code, stderr.String())
+		t.Fatalf("feeds: exit %d, stderr: %s", code, stderr.String())
 	}
 	if got := out.String(); !strings.Contains(got, "[1/1]") || !strings.Contains(got, "https://example.org/post\n") {
 		t.Errorf("expected only the post from the valid feed, got %q", got)
