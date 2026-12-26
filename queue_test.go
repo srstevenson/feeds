@@ -16,12 +16,14 @@ func TestQueue(t *testing.T) {
 		<title>News</title>
 		<entry><link href="https://example.org/later"/></entry>
 		<entry><link href="https://example.org/dismiss"/></entry>
-		<entry><title>Watch this</title><link href="https://example.org/video"/>
+		<entry><published>2026-02-10T23:30:00-08:00</published>
+			<updated>2026-02-13T12:00:00Z</updated>
+			<title>Watch this</title><link href="https://example.org/video"/>
 			<media:group><media:content medium="video" duration="872"/></media:group></entry>
-		<entry><link href="https://example.org/next"/></entry>
+		<entry><updated>2026-02-12T12:00:00Z</updated><link href="https://example.org/next"/></entry>
 	</feed>`))
 	prompts := runWithInput(t, "?\ns\nd\na\no\n")
-	if !strings.Contains(prompts, "[3/4] News\nWatch this (14:32)\nhttps://example.org/video") ||
+	if !strings.Contains(prompts, "[3/4] News (2026-02-10)\nWatch this (14:32)\nhttps://example.org/video") ||
 		!strings.Contains(prompts, "Queued: 1 | Videos: 1 | Known duration: 14:32") ||
 		!strings.Contains(prompts, "[4/4]") {
 		t.Fatalf("unexpected prompts: %s", prompts)
@@ -34,7 +36,7 @@ func TestQueue(t *testing.T) {
 	}
 	remaining := runWithInput(t, "s\ns\n")
 	if !strings.Contains(remaining, "[1/2] News\nhttps://example.org/later") ||
-		!strings.Contains(remaining, "[2/2] News\nhttps://example.org/next") {
+		!strings.Contains(remaining, "[2/2] News (updated 2026-02-12)\nhttps://example.org/next") {
 		t.Fatalf("remaining: %s", remaining)
 	}
 }

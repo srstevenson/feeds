@@ -448,12 +448,13 @@ func feedURL(source string) (string, error) {
 }
 
 type entry struct {
-	feedTitle string
-	title     string
-	link      string
-	date      time.Time
-	video     bool
-	seconds   int
+	feedTitle   string
+	title       string
+	link        string
+	date        time.Time
+	updatedOnly bool
+	video       bool
+	seconds     int
 }
 
 func cleanTitle(title string) string {
@@ -502,8 +503,16 @@ type item struct {
 	Date      string `xml:"date"`
 }
 
-func (it item) timestamp() time.Time {
-	for _, value := range []string{it.Published, it.PubDate, it.Date, it.Updated} {
+func (it item) timestamp() (date time.Time, updatedOnly bool) {
+	if published := parseFeedDate(it.Published, it.PubDate, it.Date); !published.IsZero() {
+		return published, false
+	}
+	updated := parseFeedDate(it.Updated)
+	return updated, !updated.IsZero()
+}
+
+func parseFeedDate(values ...string) time.Time {
+	for _, value := range values {
 		if value == "" {
 			continue
 		}
@@ -606,9 +615,11 @@ func fetch(source string) ([]entry, error) {
 	var entries []entry
 	for _, it := range items {
 		if link := it.link(base); link != nil {
+			date, updatedOnly := it.timestamp()
 			video, seconds := it.mediaInfo(link.Hostname())
 			entries = append(entries, entry{
-				feedTitle: feedTitle, title: it.Title, link: link.String(), date: it.timestamp(),
+				feedTitle: feedTitle, title: it.Title, link: link.String(),
+				date: date, updatedOnly: updatedOnly,
 				video: video, seconds: seconds,
 			})
 		}

@@ -7,6 +7,7 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type mediaContent struct {
@@ -57,15 +58,26 @@ func clock(seconds int) string {
 	return fmt.Sprintf("%d:%02d", seconds/60, seconds%60)
 }
 
-func (e entry) queueDisplay() string {
+func (e entry) writePrompt(prompt *strings.Builder) {
+	if feed := cleanTitle(e.feedTitle); feed != "" {
+		fmt.Fprintf(prompt, " %s", feed)
+	}
+	if !e.date.IsZero() {
+		date := e.date.Format(time.DateOnly)
+		if e.updatedOnly {
+			date = "updated " + date
+		}
+		fmt.Fprintf(prompt, " (%s)", date)
+	}
+	prompt.WriteByte('\n')
 	title := cleanTitle(e.title)
 	if e.seconds > 0 {
 		title = strings.TrimSpace(title + " (" + clock(e.seconds) + ")")
 	}
 	if title != "" {
-		title += "\n"
+		fmt.Fprintln(prompt, title)
 	}
-	return title + e.link
+	fmt.Fprintln(prompt, e.link)
 }
 
 func buildQueue(entries []entry, in io.Reader, out io.Writer, markSeen func(string) error) ([]entry, error) {
@@ -76,8 +88,8 @@ func buildQueue(entries []entry, in io.Reader, out io.Writer, markSeen func(stri
 		var prompt strings.Builder
 		reviewing := i < len(entries)
 		if reviewing {
-			e := entries[i]
-			fmt.Fprintf(&prompt, "\n[%d/%d] %s\n%s\n", i+1, len(entries), cleanTitle(e.feedTitle), e.queueDisplay())
+			fmt.Fprintf(&prompt, "\n[%d/%d]", i+1, len(entries))
+			entries[i].writePrompt(&prompt)
 		} else if len(queue) == 0 {
 			return nil, nil
 		}

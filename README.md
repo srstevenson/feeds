@@ -51,11 +51,12 @@ and skips Shorts.
 
 ## Building a reading queue
 
-Run `rssopen` to go through unseen links one at a time.
-Type a letter and press Enter at each prompt:
+Run `rssopen` to go through unseen links one at a time. The date beside the
+feed name is the publication date. If the feed supplies only an update date,
+rssopen labels it `updated`. Type a letter and press Enter at each prompt:
 
 ```text
-[3/24] The Go Blog
+[3/24] The Go Blog (2026-02-10)
 Go 1.26 is released
 https://go.dev/blog/go1.26
 
