@@ -1,8 +1,8 @@
 # rssopen
 
-rssopen shows you links from RSS and Atom feeds, oldest first. Add as many
-as you like to a queue, then open them in your default browser. rssopen
-remembers the links you open or dismiss.
+rssopen shows you links from RSS and Atom feeds, oldest first. Add as many as
+you like to a queue, then open them in your default browser. rssopen remembers
+the links you open or dismiss.
 
 ## Installation
 
@@ -51,9 +51,9 @@ and skips Shorts.
 
 ## Building a reading queue
 
-Run `rssopen` to go through unseen links one at a time. The date beside the
-feed name is the publication date. If the feed supplies only an update date,
-rssopen labels it `updated`. Type a letter and press Enter at each prompt:
+Run `rssopen` to go through unseen links one at a time. The date beside the feed
+name is the publication date. If the feed supplies only an update date, rssopen
+labels it `updated`. Type a letter and press Enter at each prompt:
 
 ```text
 [3/24] The Go Blog (2026-02-10)
@@ -70,23 +70,23 @@ Queued: 2 | Videos: 1 | Known duration: 14:32
 - `o` opens the queued links and exits. The link at the prompt stays unseen.
 - `q` quits and discards the queue. Dismissed links stay dismissed.
 
-Once you add a link, you can press `o` at any prompt. If you reach the end
-with links in the queue, rssopen asks whether to open them or quit. It waits
-a second between browser launches and marks each queued link as seen only
-if it opens successfully.
+Once you add a link, you can press `o` at any prompt. If you reach the end with
+links in the queue, rssopen asks whether to open them or quit. It waits a second
+between browser launches and marks each queued link as seen only if it opens
+successfully.
 
 rssopen shows durations when the feed supplies them and adds them up for the
 queue. YouTube feeds usually omit video lengths.
 
 If a feed cannot be fetched or a URL fails to open, rssopen reports the error on
-stderr and continues. It exits with status 1 if every enabled feed fails to
-load or every attempt to open a URL fails.
+stderr and continues. It exits with status 1 if every enabled feed fails to load
+or every attempt to open a URL fails.
 
 ## History
 
-`rssopen history` lists URLs in the order you opened or dismissed them.
-rssopen stores this history in `~/.local/state/rssopen/seen`. If
-`$XDG_STATE_HOME` is set, it uses `$XDG_STATE_HOME/rssopen/seen` instead.
+`rssopen history` lists URLs in the order you opened or dismissed them. rssopen
+stores this history in `~/.local/state/rssopen/seen`. If `$XDG_STATE_HOME` is
+set, it uses `$XDG_STATE_HOME/rssopen/seen` instead.
 
 `rssopen prune` removes URLs from history that no longer appear in any enabled
 feed. If a removed URL reappears, rssopen treats it as unseen. Pruning leaves
