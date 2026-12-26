@@ -41,6 +41,20 @@ func TestQueue(t *testing.T) {
 	}
 }
 
+func TestQueueHyperlink(t *testing.T) {
+	var prompt strings.Builder
+	e := entry{title: "News | Blog", link: "https://example.org", seconds: 65}
+	e.writePrompt(&prompt, true)
+	if got, want := prompt.String(), "\n\x1b]8;;https://example.org\x1b\\News | Blog\x1b]8;;\x1b\\ (1:05)\n"; got != want {
+		t.Errorf("linked title: got %q, want %q", got, want)
+	}
+	prompt.Reset()
+	entry{link: e.link}.writePrompt(&prompt, true)
+	if got := prompt.String(); got != "\n"+e.link+"\n" {
+		t.Errorf("untitled entry: %q", got)
+	}
+}
+
 func TestQueueDecisions(t *testing.T) {
 	entries := []entry{{link: "one"}, {link: "two"}, {link: "three"}}
 	for input, want := range map[string]string{

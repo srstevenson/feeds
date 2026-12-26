@@ -477,7 +477,11 @@ func (e entry) display(hyperlinks bool) string {
 		prefix += ": "
 	}
 	// Keep the feed title outside the OSC 8 hyperlink.
-	return prefix + "\x1b]8;;" + e.link + "\x1b\\" + title + "\x1b]8;;\x1b\\"
+	return prefix + e.hyperlink(title)
+}
+
+func (e entry) hyperlink(title string) string {
+	return "\x1b]8;;" + e.link + "\x1b\\" + title + "\x1b]8;;\x1b\\"
 }
 
 type item struct {

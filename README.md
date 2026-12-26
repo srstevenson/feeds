@@ -59,7 +59,6 @@ Enter. If you pipe choices into rssopen, put each one on a separate line.
 ```text
 [3/24] The Go Blog (2026-02-10)
 Go 1.26 is released
-https://go.dev/blog/go1.26
 
 Queued: 2 | Videos: 1 | Known duration: 14:32
 [a]dd  [s]kip  [d]ismiss  [o]pen queue  [q]uit >
@@ -70,6 +69,9 @@ Queued: 2 | Videos: 1 | Known duration: 14:32
 - `d` marks the link as seen immediately, without opening it.
 - `o` opens the queued links and exits. The link at the prompt stays unseen.
 - `q` quits and discards the queue. Dismissed links stay dismissed.
+
+In terminals that support OSC 8 hyperlinks, click the title to visit the link.
+Redirected output includes the URL on a separate line.
 
 Once you add a link, you can press `o` at any prompt. If you reach the end with
 links in the queue, rssopen asks whether to open them or quit. It waits a second

@@ -57,7 +57,7 @@ func clock(seconds int) string {
 	return fmt.Sprintf("%d:%02d", seconds/60, seconds%60)
 }
 
-func (e entry) writePrompt(prompt *strings.Builder) {
+func (e entry) writePrompt(prompt *strings.Builder, hyperlinks bool) {
 	if feed := cleanTitle(e.feedTitle); feed != "" {
 		fmt.Fprintf(prompt, " %s", feed)
 	}
@@ -70,17 +70,24 @@ func (e entry) writePrompt(prompt *strings.Builder) {
 	}
 	prompt.WriteByte('\n')
 	title := cleanTitle(e.title)
+	linked := hyperlinks && title != ""
+	if linked {
+		title = e.hyperlink(title)
+	}
 	if e.seconds > 0 {
 		title = strings.TrimSpace(title + " (" + clock(e.seconds) + ")")
 	}
 	if title != "" {
 		fmt.Fprintln(prompt, title)
 	}
-	fmt.Fprintln(prompt, e.link)
+	if !linked {
+		fmt.Fprintln(prompt, e.link)
+	}
 }
 
 func buildQueue(entries []entry, in io.Reader, out io.Writer, markSeen func(string) error) ([]entry, error) {
 	readAction := actionReader(in, out)
+	hyperlinks := useHyperlinks(out)
 	var queue []entry
 	var videos, seconds int
 	for i := 0; ; {
@@ -88,7 +95,7 @@ func buildQueue(entries []entry, in io.Reader, out io.Writer, markSeen func(stri
 		reviewing := i < len(entries)
 		if reviewing {
 			fmt.Fprintf(&prompt, "\n[%d/%d]", i+1, len(entries))
-			entries[i].writePrompt(&prompt)
+			entries[i].writePrompt(&prompt, hyperlinks)
 		} else if len(queue) == 0 {
 			return nil, nil
 		}
