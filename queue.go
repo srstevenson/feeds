@@ -57,7 +57,18 @@ func clock(seconds int) string {
 	return fmt.Sprintf("%d:%02d", seconds/60, seconds%60)
 }
 
-func (e entry) writePrompt(prompt *strings.Builder, hyperlinks bool) {
+type promptStyle struct {
+	hyperlinks       bool
+	bold, dim, reset string
+}
+
+var terminalStyle = promptStyle{hyperlinks: true, bold: "\x1b[1m", dim: "\x1b[2m", reset: "\x1b[22m"}
+
+func (s promptStyle) shortcut(action string) string {
+	return "[" + s.bold + action[:1] + s.reset + "]" + action[1:]
+}
+
+func (e entry) writePrompt(prompt *strings.Builder, style promptStyle) {
 	if feed := cleanTitle(e.feedTitle); feed != "" {
 		fmt.Fprintf(prompt, " %s", feed)
 	}
@@ -66,13 +77,13 @@ func (e entry) writePrompt(prompt *strings.Builder, hyperlinks bool) {
 		if e.updatedOnly {
 			date = "updated " + date
 		}
-		fmt.Fprintf(prompt, " (%s)", date)
+		fmt.Fprintf(prompt, " %s(%s)%s", style.dim, date, style.reset)
 	}
 	prompt.WriteByte('\n')
 	title := cleanTitle(e.title)
-	linked := hyperlinks && title != ""
+	linked := style.hyperlinks && title != ""
 	if linked {
-		title = e.hyperlink(title)
+		title = style.bold + e.hyperlink(title) + style.reset
 	}
 	if e.seconds > 0 {
 		title = strings.TrimSpace(title + " (" + clock(e.seconds) + ")")
@@ -87,36 +98,42 @@ func (e entry) writePrompt(prompt *strings.Builder, hyperlinks bool) {
 
 func buildQueue(entries []entry, in io.Reader, out io.Writer, markSeen func(string) error) ([]entry, error) {
 	readAction := actionReader(in, out)
-	hyperlinks := useHyperlinks(out)
+	var style promptStyle
+	if useHyperlinks(out) {
+		style = terminalStyle
+	}
+	review := style.shortcut("add") + "  " + style.shortcut("skip") + "  " + style.shortcut("dismiss") + "  "
+	open := style.shortcut("open queue") + "  "
+	quit := style.shortcut("quit") + " > "
 	var queue []entry
 	var videos, seconds int
 	for i := 0; ; {
 		var prompt strings.Builder
 		reviewing := i < len(entries)
 		if reviewing {
-			fmt.Fprintf(&prompt, "\n[%d/%d]", i+1, len(entries))
-			entries[i].writePrompt(&prompt, hyperlinks)
+			fmt.Fprintf(&prompt, "\n%s[%d/%d]%s", style.dim, i+1, len(entries), style.reset)
+			entries[i].writePrompt(&prompt, style)
 		} else if len(queue) == 0 {
 			return nil, nil
 		}
 		if len(queue) > 0 {
-			fmt.Fprintf(&prompt, "\nQueued: %d | Videos: %d", len(queue), videos)
+			fmt.Fprintf(&prompt, "\n%sQueued: %d | Videos: %d", style.dim, len(queue), videos)
 			if seconds > 0 {
 				fmt.Fprintf(&prompt, " | Known duration: %s", clock(seconds))
 			}
-			prompt.WriteString("\n")
+			prompt.WriteString(style.reset + "\n")
 		}
 		if _, err := io.WriteString(out, prompt.String()); err != nil {
 			return nil, err
 		}
 		choices := ""
 		if reviewing {
-			choices = "[a]dd  [s]kip  [d]ismiss  "
+			choices = review
 		}
 		if len(queue) > 0 {
-			choices += "[o]pen queue  "
+			choices += open
 		}
-		action, err := readAction(choices + "[q]uit > ")
+		action, err := readAction(choices + quit)
 		if err != nil {
 			return nil, err
 		}
