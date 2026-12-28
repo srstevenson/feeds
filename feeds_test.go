@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -8,6 +9,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -363,6 +366,41 @@ func TestArticlePrompt(t *testing.T) {
 			t.Errorf("prompt: got %q, want %q", got, want)
 		}
 	}
+}
+
+func TestFetchFeedsConcurrently(t *testing.T) {
+	var active atomic.Int32
+	ready := make(chan struct{})
+	release := sync.OnceFunc(func() { close(ready) })
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := active.Add(1)
+		defer active.Add(-1)
+		if n > feedWorkers {
+			t.Errorf("%d concurrent requests, limit is %d", n, feedWorkers)
+		}
+		if n == feedWorkers {
+			release()
+		}
+		select {
+		case <-ready:
+		case <-time.After(5 * time.Second):
+			t.Error("timed out waiting for concurrent requests")
+			release()
+			return
+		}
+		_, _ = fmt.Fprintf(w, "<rss><channel><item><link>%s</link></item></channel></rss>", r.URL.Path)
+	}))
+	defer server.Close()
+
+	var sources []string
+	for i := range 2 * feedWorkers {
+		sources = append(sources, fmt.Sprintf("%s/%d", server.URL, i))
+	}
+	entries, loaded, err := fetchFeeds(strings.Join(sources, "\n"))
+	if err != nil || loaded != len(sources) {
+		t.Fatalf("loaded %d feeds: %v", loaded, err)
+	}
+	checkLinks(t, entries, sources...)
 }
 
 func TestFetch(t *testing.T) {

@@ -18,6 +18,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unicode"
@@ -284,22 +285,51 @@ func run(in io.Reader, out, stderr io.Writer) (err error) {
 	return nil
 }
 
+const feedWorkers = 8
+
 func fetchFeeds(feeds string) ([]entry, int, error) {
-	var entries []entry
-	var loaded int
-	var errs []error
+	// Preserve configuration order for errors and entries with equal dates.
+	type result struct {
+		source string
+		items  []entry
+		err    error
+	}
+	var results []result
 	for line := range strings.SplitSeq(feeds, "\n") {
 		source := strings.TrimSpace(line)
 		if source == "" || strings.HasPrefix(source, "#") {
 			continue
 		}
-		items, err := fetch(source)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", source, err))
+		results = append(results, result{source: source})
+	}
+
+	jobs := make(chan *result)
+	var wg sync.WaitGroup
+	for range min(feedWorkers, len(results)) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for r := range jobs {
+				r.items, r.err = fetch(r.source)
+			}
+		}()
+	}
+	for i := range results {
+		jobs <- &results[i]
+	}
+	close(jobs)
+	wg.Wait()
+
+	var entries []entry
+	var loaded int
+	var errs []error
+	for _, r := range results {
+		if r.err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", r.source, r.err))
 			continue
 		}
 		loaded++
-		entries = append(entries, items...)
+		entries = append(entries, r.items...)
 	}
 	return entries, loaded, errors.Join(errs...)
 }
